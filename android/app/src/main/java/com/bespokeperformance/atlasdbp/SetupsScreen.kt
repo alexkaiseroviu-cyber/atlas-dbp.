@@ -1,0 +1,129 @@
+package com.bespokeperformance.atlasdbp
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
+
+@Composable
+fun SetupsScreen() {
+    val context = LocalContext.current
+    val vehicles = remember { GaragePersistence.load(context) }
+    val setups = remember { mutableStateListOf<AtlasSetup>().apply { addAll(SetupsPersistence.load(context)) } }
+    var showCreate by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("SAVED SETUPS", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Text("${setups.size} setups", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
+            }
+            Button(onClick = { showCreate = true }, enabled = vehicles.isNotEmpty()) { Text("New setup") }
+        }
+        when {
+            vehicles.isEmpty() -> Text("Add a vehicle in Garage before creating setups.")
+            setups.isEmpty() -> Text("No saved setups yet. Create one to organize a vehicle configuration.")
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(setups, key = { it.id }) { setup ->
+                    val vehicle = vehicles.firstOrNull { it.id == setup.vehicleId }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(setup.name, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                            Text(vehicle?.let { "${it.year} ${it.manufacturer} ${it.model}" } ?: "Vehicle unavailable")
+                            if (setup.notes.isNotBlank()) Text(setup.notes, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                            Text("Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(setup.updatedAt)),
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    setups.add(setup.copy(id = java.util.UUID.randomUUID().toString(),
+                                        name = setup.name + " Copy", createdAt = System.currentTimeMillis(),
+                                        updatedAt = System.currentTimeMillis()))
+                                    SetupsPersistence.save(context, setups)
+                                }) { Text("Duplicate") }
+                                TextButton(onClick = {
+                                    setups.removeAll { it.id == setup.id }
+                                    SetupsPersistence.save(context, setups)
+                                }) { Text("Delete") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreate) {
+        CreateSetupDialog(vehicles = vehicles, onDismiss = { showCreate = false }) { setup ->
+            setups.add(setup)
+            SetupsPersistence.save(context, setups)
+            showCreate = false
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreateSetupDialog(vehicles: List<AtlasVehicle>, onDismiss: () -> Unit, onSave: (AtlasSetup) -> Unit) {
+    var selectedVehicle by remember { mutableStateOf(vehicles.firstOrNull()?.id.orEmpty()) }
+    var expanded by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    val selectedLabel = vehicles.firstOrNull { it.id == selectedVehicle }?.let {
+        "${it.year} ${it.manufacturer} ${it.model}"
+    }.orEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New setup") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    OutlinedTextField(value = selectedLabel, onValueChange = {}, readOnly = true,
+                        label = { Text("Vehicle") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        vehicles.forEach { vehicle ->
+                            DropdownMenuItem(text = { Text("${vehicle.year} ${vehicle.manufacturer} ${vehicle.model}") },
+                                onClick = { selectedVehicle = vehicle.id; expanded = false })
+                        }
+                    }
+                }
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Setup name") }, singleLine = true)
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") })
+                Text("Local setup record only. No tuning values are calculated or validated until the verified engine is integrated.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank() && selectedVehicle.isNotBlank(), onClick = {
+                onSave(AtlasSetup(vehicleId = selectedVehicle, name = name.trim(), notes = notes.trim()))
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
