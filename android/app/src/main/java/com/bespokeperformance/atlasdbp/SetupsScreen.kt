@@ -36,6 +36,8 @@ fun SetupsScreen() {
     val vehicles = remember { GaragePersistence.load(context) }
     val setups = remember { mutableStateListOf<AtlasSetup>().apply { addAll(SetupsPersistence.load(context)) } }
     var showCreate by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<AtlasSetup?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -59,6 +61,7 @@ fun SetupsScreen() {
                             Text("Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(setup.updatedAt)),
                                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { renameTarget = setup; renameText = setup.name }) { Text("Rename") }
                                 TextButton(onClick = {
                                     setups.add(setup.copy(id = java.util.UUID.randomUUID().toString(),
                                         name = setup.name + " Copy", createdAt = System.currentTimeMillis(),
@@ -83,6 +86,24 @@ fun SetupsScreen() {
             SetupsPersistence.save(context, setups)
             showCreate = false
         }
+    }
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename setup") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Setup name") }, singleLine = true) },
+            confirmButton = {
+                Button(enabled = renameText.isNotBlank(), onClick = {
+                    val index = setups.indexOfFirst { it.id == target.id }
+                    if (index >= 0) {
+                        setups[index] = setups[index].copy(name = renameText.trim(), updatedAt = System.currentTimeMillis())
+                        SetupsPersistence.save(context, setups)
+                    }
+                    renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+        )
     }
 }
 
