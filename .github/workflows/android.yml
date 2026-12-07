@@ -23,7 +23,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Build with Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
           gradle-version: "8.9"
       - name: Assemble debug APK
