@@ -1,6 +1,8 @@
 package com.bespokeperformance.atlasdbp
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,9 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,7 +86,6 @@ fun SetupsScreen() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateSetupDialog(vehicles: List<AtlasVehicle>, onDismiss: () -> Unit, onSave: (AtlasSetup) -> Unit) {
     var selectedVehicle by remember { mutableStateOf(vehicles.firstOrNull()?.id.orEmpty()) }
@@ -102,11 +101,10 @@ private fun CreateSetupDialog(vehicles: List<AtlasVehicle>, onDismiss: () -> Uni
         title = { Text("New setup") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                Box(Modifier.fillMaxWidth()) {
                     OutlinedTextField(value = selectedLabel, onValueChange = {}, readOnly = true,
-                        label = { Text("Vehicle") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth())
-                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        label = { Text("Vehicle") }, modifier = Modifier.fillMaxWidth().clickable { expanded = true })
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         vehicles.forEach { vehicle ->
                             DropdownMenuItem(text = { Text("${vehicle.year} ${vehicle.manufacturer} ${vehicle.model}") },
                                 onClick = { selectedVehicle = vehicle.id; expanded = false })
