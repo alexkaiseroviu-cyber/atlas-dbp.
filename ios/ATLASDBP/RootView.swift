@@ -50,6 +50,8 @@ private struct FeatureLandingView: View {
     var body: some View {
         if tab == .garage {
             GarageView()
+        } else if tab == .setups {
+            SetupsView()
         } else {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
