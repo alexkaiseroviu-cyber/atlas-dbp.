@@ -48,6 +48,9 @@ struct RootView: View {
 private struct FeatureLandingView: View {
     let tab: AtlasTab
     var body: some View {
+        if tab == .garage {
+            GarageView()
+        } else {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -74,6 +77,7 @@ private struct FeatureLandingView: View {
             }.padding(20)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        }
     }
 }
 
