@@ -4,6 +4,9 @@ struct SetupsView: View {
     @State private var vehicles = GaragePersistence.load()
     @State private var setups = SetupsPersistence.load()
     @State private var showingCreate = false
+    @State private var showingRename = false
+    @State private var renameID: UUID?
+    @State private var renameText = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,6 +45,13 @@ struct SetupsView: View {
                                 .font(.caption2.monospaced()).foregroundStyle(.tertiary)
                         }
                         .padding(.vertical, 5)
+                        .contextMenu {
+                            Button("Rename", systemImage: "pencil") {
+                                renameID = setup.id
+                                renameText = setup.name
+                                showingRename = true
+                            }
+                        }
                         .swipeActions {
                             Button {
                                 duplicate(setup)
@@ -62,6 +72,22 @@ struct SetupsView: View {
                 setups.append(setup)
                 SetupsPersistence.save(setups)
             }
+        }
+        .alert("Rename setup", isPresented: $showingRename) {
+            TextField("Setup name", text: $renameText)
+            Button("Cancel", role: .cancel) { renameID = nil }
+            Button("Save") {
+                guard let id = renameID,
+                      let index = setups.firstIndex(where: { $0.id == id }) else { return }
+                let cleaned = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleaned.isEmpty else { return }
+                setups[index].name = cleaned
+                setups[index].updatedAt = .now
+                SetupsPersistence.save(setups)
+                renameID = nil
+            }
+        } message: {
+            Text("Rename this local setup record.")
         }
     }
 
