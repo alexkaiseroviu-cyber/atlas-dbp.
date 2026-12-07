@@ -67,6 +67,8 @@ private fun AtlasApp() {
             Surface(Modifier.fillMaxSize().padding(insets), color = MaterialTheme.colorScheme.surface) {
                 if (selected == 0) {
                     GarageScreen()
+                } else if (selected == 3) {
+                    SetupsScreen()
                 } else {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
