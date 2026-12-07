@@ -65,23 +65,27 @@ private fun AtlasApp() {
             }
         ) { insets ->
             Surface(Modifier.fillMaxSize().padding(insets), color = MaterialTheme.colorScheme.surface) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ATLAS-D.B.P", style = MaterialTheme.typography.labelMedium)
-                        Text(destination.description, style = MaterialTheme.typography.headlineSmall)
+                if (selected == 0) {
+                    GarageScreen()
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("ATLAS-D.B.P", style = MaterialTheme.typography.labelMedium)
+                            Text(destination.description, style = MaterialTheme.typography.headlineSmall)
+                        }
+                        val isEngineFeature = selected == 1 || selected == 4
+                        StatusPanel(
+                            heading = if (isEngineFeature) "ENGINE NOT CONNECTED" else "FOUNDATION",
+                            title = if (isEngineFeature) "Engine integration pending" else "Native workspace initialized",
+                            body = if (isEngineFeature)
+                                "This workspace is not connected to the verified C++ engine. No tuning calculations, validation, or lap-performance conclusions are being performed."
+                            else
+                                "The " + destination.label.lowercase() + " feature surface is established. Its data workflows will be implemented in subsequent development steps."
+                        )
                     }
-                    val isEngineFeature = selected == 1 || selected == 4
-                    StatusPanel(
-                        heading = if (isEngineFeature) "ENGINE NOT CONNECTED" else "FOUNDATION",
-                        title = if (isEngineFeature) "Engine integration pending" else "Native workspace initialized",
-                        body = if (isEngineFeature)
-                            "This workspace is not connected to the verified C++ engine. No tuning calculations, validation, or lap-performance conclusions are being performed."
-                        else
-                            "The " + destination.label.lowercase() + " feature surface is established. Its data workflows will be implemented in subsequent development steps."
-                    )
                 }
             }
         }
