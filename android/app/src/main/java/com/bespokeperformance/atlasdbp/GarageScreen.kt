@@ -1,21 +1,21 @@
 package com.bespokeperformance.atlasdbp
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -101,15 +101,23 @@ private fun AddVehicleDialog(onDismiss: () -> Unit, onSave: (AtlasVehicle) -> Un
         title = { Text("Add vehicle") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                Box(Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = game, onValueChange = {}, readOnly = true, label = { Text("Game") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        value = game,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Game") },
+                        modifier = Modifier.fillMaxWidth().clickable { expanded = true }
                     )
-                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
                         supportedGames.forEach { item ->
-                            DropdownMenuItem(text = { Text(item) }, onClick = { game = item; expanded = false })
+                            DropdownMenuItem(
+                                text = { Text(item) },
+                                onClick = { game = item; expanded = false }
+                            )
                         }
                     }
                 }
