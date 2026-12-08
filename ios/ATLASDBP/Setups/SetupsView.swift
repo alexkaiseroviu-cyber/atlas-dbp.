@@ -17,7 +17,7 @@ struct SetupsView: View {
                     Text("\(setups.count) setups").font(.title2.weight(.semibold))
                 }
                 Spacer()
-                Button { showingCreate = true } label: {
+                Button { AtlasFeedback.selection(); showingCreate = true } label: {
                     Label("New setup", systemImage: "plus").font(.subheadline.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent).tint(.primary)
@@ -75,6 +75,7 @@ struct SetupsView: View {
                 setups.append(setup)
                 SetupsPersistence.recordRevision(of: setup)
                 SetupsPersistence.save(setups)
+                AtlasFeedback.success()
             }
         }
         .sheet(item: $historySetup) { setup in
@@ -86,6 +87,7 @@ struct SetupsView: View {
                 setups[index].updatedAt = .now
                 SetupsPersistence.recordRevision(of: setups[index])
                 SetupsPersistence.save(setups)
+                AtlasFeedback.success()
                 historySetup = nil
             }
         }
@@ -102,6 +104,7 @@ struct SetupsView: View {
                 setups[index].updatedAt = .now
                 SetupsPersistence.recordRevision(of: setups[index])
                 SetupsPersistence.save(setups)
+                AtlasFeedback.success()
                 renameID = nil
             }
         } message: {
@@ -114,11 +117,13 @@ struct SetupsView: View {
         setups.append(copy)
         SetupsPersistence.recordRevision(of: copy)
         SetupsPersistence.save(setups)
+        AtlasFeedback.success()
     }
 
     private func remove(_ setup: AtlasSetup) {
         setups.removeAll { $0.id == setup.id }
         SetupsPersistence.save(setups)
+        AtlasFeedback.destructive()
     }
 }
 
