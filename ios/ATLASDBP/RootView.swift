@@ -86,13 +86,13 @@ private struct FeatureLandingView: View {
 private struct StatusCard: View {
     let heading: String
     let title: String
-    let body: String
+    let message: String
     let status: Color
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(heading).font(.caption.weight(.bold)).tracking(1).foregroundStyle(status)
             Text(title).font(.headline)
-            Text(body).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground),
