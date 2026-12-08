@@ -19,14 +19,14 @@ object AtlasFeedback {
 
     fun success(view: View, context: Context) {
         if (preferences(context).getBoolean("haptics", true)) {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         sound(context, ToneGenerator.TONE_PROP_ACK)
     }
 
     fun warning(view: View, context: Context) {
         if (preferences(context).getBoolean("haptics", true)) {
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         sound(context, ToneGenerator.TONE_PROP_NACK)
     }
