@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 
 private val supportedGames = listOf("Forza Horizon 5", "Forza Horizon 6", "Forza Motorsport (2023)")
@@ -34,6 +35,7 @@ private val supportedGames = listOf("Forza Horizon 5", "Forza Horizon 6", "Forza
 @Composable
 fun GarageScreen() {
     val context = LocalContext.current
+    val feedbackView = LocalView.current
     val vehicles = remember {
         mutableStateListOf<AtlasVehicle>().apply { addAll(GaragePersistence.load(context)) }
     }
@@ -45,7 +47,7 @@ fun GarageScreen() {
                 Text("YOUR GARAGE", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Text("${vehicles.size} vehicles", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
             }
-            Button(onClick = { showAdd = true }) { Text("Add vehicle") }
+            Button(onClick = { AtlasFeedback.selection(feedbackView, context); showAdd = true }) { Text("Add vehicle") }
         }
         if (vehicles.isEmpty()) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
@@ -67,6 +69,7 @@ fun GarageScreen() {
                             TextButton(onClick = {
                                 vehicles.removeAll { it.id == vehicle.id }
                                 GaragePersistence.save(context, vehicles)
+                                AtlasFeedback.warning(feedbackView, context)
                             }) { Text("Delete") }
                         }
                     }
@@ -80,6 +83,7 @@ fun GarageScreen() {
             onSave = { vehicle ->
                 vehicles.add(vehicle)
                 GaragePersistence.save(context, vehicles)
+                AtlasFeedback.success(feedbackView, context)
                 showAdd = false
             }
         )
