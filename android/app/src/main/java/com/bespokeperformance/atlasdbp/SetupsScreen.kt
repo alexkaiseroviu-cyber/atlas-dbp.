@@ -37,7 +37,9 @@ fun SetupsScreen() {
     val setups = remember { mutableStateListOf<AtlasSetup>().apply { addAll(SetupsPersistence.load(context)) } }
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<AtlasSetup?>(null) }
+    var historyTarget by remember { mutableStateOf<AtlasSetup?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var historyRefresh by remember { mutableStateOf(0) }
 
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -60,12 +62,15 @@ fun SetupsScreen() {
                             if (setup.notes.isNotBlank()) Text(setup.notes, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                             Text("Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(setup.updatedAt)),
                                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(onClick = { renameTarget = setup; renameText = setup.name }) { Text("Rename") }
+                                TextButton(onClick = { historyTarget = setup; historyRefresh++ }) { Text("History") }
                                 TextButton(onClick = {
-                                    setups.add(setup.copy(id = java.util.UUID.randomUUID().toString(),
+                                    val copy = setup.copy(id = java.util.UUID.randomUUID().toString(),
                                         name = setup.name + " Copy", createdAt = System.currentTimeMillis(),
-                                        updatedAt = System.currentTimeMillis()))
+                                        updatedAt = System.currentTimeMillis())
+                                    setups.add(copy)
+                                    SetupsPersistence.recordRevision(context, copy)
                                     SetupsPersistence.save(context, setups)
                                 }) { Text("Duplicate") }
                                 TextButton(onClick = {
@@ -83,6 +88,7 @@ fun SetupsScreen() {
     if (showCreate) {
         CreateSetupDialog(vehicles = vehicles, onDismiss = { showCreate = false }) { setup ->
             setups.add(setup)
+            SetupsPersistence.recordRevision(context, setup)
             SetupsPersistence.save(context, setups)
             showCreate = false
         }
@@ -96,13 +102,52 @@ fun SetupsScreen() {
                 Button(enabled = renameText.isNotBlank(), onClick = {
                     val index = setups.indexOfFirst { it.id == target.id }
                     if (index >= 0) {
+                        SetupsPersistence.recordRevision(context, setups[index])
                         setups[index] = setups[index].copy(name = renameText.trim(), updatedAt = System.currentTimeMillis())
+                        SetupsPersistence.recordRevision(context, setups[index])
                         SetupsPersistence.save(context, setups)
                     }
                     renameTarget = null
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+        )
+    }
+    historyTarget?.let { target ->
+        val revisions = remember(target.id, historyRefresh) { SetupsPersistence.revisions(context, target.id) }
+        AlertDialog(
+            onDismissRequest = { historyTarget = null },
+            title = { Text("Revision history") },
+            text = {
+                if (revisions.isEmpty()) {
+                    Text("No revisions recorded yet. A revision is captured when this setup is created or changed.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        revisions.forEach { revision ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(revision.name, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                                if (revision.notes.isNotBlank()) Text(revision.notes, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(revision.capturedAt)),
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = {
+                                    val index = setups.indexOfFirst { it.id == target.id }
+                                    if (index >= 0) {
+                                        SetupsPersistence.recordRevision(context, setups[index])
+                                        setups[index] = setups[index].copy(
+                                            name = revision.name, notes = revision.notes,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                        SetupsPersistence.recordRevision(context, setups[index])
+                                        SetupsPersistence.save(context, setups)
+                                    }
+                                    historyTarget = null
+                                }) { Text("Restore this revision") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { historyTarget = null }) { Text("Done") } }
         )
     }
 }
