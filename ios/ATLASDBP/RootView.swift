@@ -96,7 +96,7 @@ private struct CompareWorkspaceView: View {
     }
     private func vehicleName(_ vehicle: AtlasVehicle?) -> String {
         guard let vehicle else { return "Vehicle unavailable" }
-        return "${vehicle.year} ${vehicle.manufacturer} ${vehicle.model}"
+        return "\(vehicle.year) \(vehicle.manufacturer) \(vehicle.model)"
     }
 
     var body: some View {
