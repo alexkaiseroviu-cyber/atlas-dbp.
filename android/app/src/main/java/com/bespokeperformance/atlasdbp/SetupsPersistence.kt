@@ -14,9 +14,18 @@ data class AtlasSetup(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+data class AtlasSetupRevision(
+    val id: String = UUID.randomUUID().toString(),
+    val setupId: String,
+    val name: String,
+    val notes: String,
+    val capturedAt: Long = System.currentTimeMillis()
+)
+
 object SetupsPersistence {
     private const val PREFS = "atlas_local_setups"
     private const val KEY = "setups_v1"
+    private const val REVISION_KEY = "setup_revisions_v1"
 
     fun load(context: Context): List<AtlasSetup> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
@@ -50,5 +59,37 @@ object SetupsPersistence {
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, array.toString()).apply()
+    }
+
+    fun revisions(context: Context, setupId: String): List<AtlasSetupRevision> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(REVISION_KEY, "[]") ?: "[]"
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.getJSONObject(index)
+                if (item.getString("setupId") != setupId) return@mapNotNull null
+                AtlasSetupRevision(
+                    id = item.getString("id"),
+                    setupId = item.getString("setupId"),
+                    name = item.getString("name"),
+                    notes = item.optString("notes", ""),
+                    capturedAt = item.optLong("capturedAt")
+                )
+            }.sortedByDescending { it.capturedAt }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    fun recordRevision(context: Context, setup: AtlasSetup) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val array = try { JSONArray(prefs.getString(REVISION_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        array.put(JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("setupId", setup.id)
+            put("name", setup.name)
+            put("notes", setup.notes)
+            put("capturedAt", System.currentTimeMillis())
+        })
+        prefs.edit().putString(REVISION_KEY, array.toString()).apply()
     }
 }
