@@ -41,6 +41,7 @@ struct RootView: View {
             }
         }
         .tint(.primary)
+        .preferredColorScheme(AtlasAppearance(rawValue: UserDefaults.standard.string(forKey: AtlasPreferences.appearanceKey) ?? "system")?.colorScheme)
     }
 }
 
@@ -53,6 +54,8 @@ private struct FeatureLandingView: View {
             SetupsView()
         } else if tab == .compare {
             CompareWorkspaceView()
+        } else if tab == .settings {
+            SettingsView()
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
