@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -33,6 +34,7 @@ import java.util.Date
 @Composable
 fun SetupsScreen() {
     val context = LocalContext.current
+    val feedbackView = LocalView.current
     val vehicles = remember { GaragePersistence.load(context) }
     val setups = remember { mutableStateListOf<AtlasSetup>().apply { addAll(SetupsPersistence.load(context)) } }
     var showCreate by remember { mutableStateOf(false) }
@@ -72,10 +74,12 @@ fun SetupsScreen() {
                                     setups.add(copy)
                                     SetupsPersistence.recordRevision(context, copy)
                                     SetupsPersistence.save(context, setups)
+                                    AtlasFeedback.success(feedbackView, context)
                                 }) { Text("Duplicate") }
                                 TextButton(onClick = {
                                     setups.removeAll { it.id == setup.id }
                                     SetupsPersistence.save(context, setups)
+                                    AtlasFeedback.warning(feedbackView, context)
                                 }) { Text("Delete") }
                             }
                         }
@@ -90,6 +94,7 @@ fun SetupsScreen() {
             setups.add(setup)
             SetupsPersistence.recordRevision(context, setup)
             SetupsPersistence.save(context, setups)
+            AtlasFeedback.success(feedbackView, context)
             showCreate = false
         }
     }
@@ -106,6 +111,7 @@ fun SetupsScreen() {
                         setups[index] = setups[index].copy(name = renameText.trim(), updatedAt = System.currentTimeMillis())
                         SetupsPersistence.recordRevision(context, setups[index])
                         SetupsPersistence.save(context, setups)
+                        AtlasFeedback.success(feedbackView, context)
                     }
                     renameTarget = null
                 }) { Text("Save") }
@@ -139,6 +145,7 @@ fun SetupsScreen() {
                                         )
                                         SetupsPersistence.recordRevision(context, setups[index])
                                         SetupsPersistence.save(context, setups)
+                                        AtlasFeedback.success(feedbackView, context)
                                     }
                                     historyTarget = null
                                 }) { Text("Restore this revision") }
