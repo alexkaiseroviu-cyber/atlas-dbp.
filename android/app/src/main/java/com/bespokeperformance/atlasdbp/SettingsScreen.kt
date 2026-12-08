@@ -36,9 +36,8 @@ private object AtlasSettings {
 }
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
     val context = LocalContext.current
-    var theme by remember { mutableStateOf(AtlasSettings.get(context, "theme", "System")) }
     var units by remember { mutableStateOf(AtlasSettings.get(context, "units", "Metric")) }
     var precision by remember { mutableStateOf(AtlasSettings.get(context, "precision", "2")) }
     var haptics by remember { mutableStateOf(AtlasSettings.haptics(context)) }
@@ -51,7 +50,7 @@ fun SettingsScreen() {
                 listOf("System", "Light", "Dark").forEach { option ->
                     Row {
                         RadioButton(selected = theme == option, onClick = {
-                            theme = option; AtlasSettings.put(context, "theme", option)
+                            onThemeChange(option); AtlasSettings.put(context, "theme", option)
                         })
                         Text(option, modifier = Modifier.padding(top = 12.dp))
                     }
