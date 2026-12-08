@@ -77,6 +77,7 @@ private fun AtlasApp() {
                     0 -> GarageScreen()
                     2 -> CompareScreen()
                     3 -> SetupsScreen()
+                    5 -> SettingsScreen()
                     else -> {
                         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
