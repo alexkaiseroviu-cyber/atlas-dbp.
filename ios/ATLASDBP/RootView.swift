@@ -65,14 +65,14 @@ private struct FeatureLandingView: View {
                     StatusCard(
                         heading: "ENGINE NOT CONNECTED",
                         title: "Engine integration pending",
-                        body: "This workspace is not connected to the verified C++ engine. No tuning calculations, validation, or lap-performance conclusions are being performed.",
+                        message: "This workspace is not connected to the verified C++ engine. No tuning calculations, validation, or lap-performance conclusions are being performed.",
                         status: AtlasPalette.warning
                     )
                 } else {
                     StatusCard(
                         heading: "FOUNDATION",
                         title: "Native workspace initialized",
-                        body: "The " + tab.rawValue.lowercased() + " feature surface is established. Its data workflows will be implemented in subsequent development steps.",
+                        message: "The " + tab.rawValue.lowercased() + " feature surface is established. Its data workflows will be implemented in subsequent development steps.",
                         status: .secondary
                     )
                 }
