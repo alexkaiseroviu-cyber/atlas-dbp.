@@ -33,6 +33,11 @@ private object AtlasSettings {
     fun haptics(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("haptics", value).apply()
     }
+    fun systemSfx(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("system_sfx", true)
+    fun systemSfx(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("system_sfx", value).apply()
+    }
 }
 
 @Composable
@@ -41,6 +46,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
     var units by remember { mutableStateOf(AtlasSettings.get(context, "units", "Metric")) }
     var precision by remember { mutableStateOf(AtlasSettings.get(context, "precision", "2")) }
     var haptics by remember { mutableStateOf(AtlasSettings.haptics(context)) }
+    var systemSfx by remember { mutableStateOf(AtlasSettings.systemSfx(context)) }
 
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("PREFERENCES", style = MaterialTheme.typography.labelMedium)
@@ -83,14 +89,27 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
             }
         }
         Card(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Haptic feedback", style = MaterialTheme.typography.titleMedium)
-                    Text("For supported controls", style = MaterialTheme.typography.bodySmall)
+            Column {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Haptic feedback", style = MaterialTheme.typography.titleMedium)
+                        Text("Native feedback for supported actions", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = haptics, onCheckedChange = {
+                        haptics = it; AtlasSettings.haptics(context, it)
+                    })
                 }
-                Switch(checked = haptics, onCheckedChange = {
-                    haptics = it; AtlasSettings.haptics(context, it)
-                })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("SYSTEM SFX", style = MaterialTheme.typography.titleMedium)
+                        Text("System notification tones for confirmations and warnings",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = systemSfx, onCheckedChange = {
+                        systemSfx = it; AtlasSettings.systemSfx(context, it)
+                    })
+                }
             }
         }
         Card(Modifier.fillMaxWidth()) {
