@@ -1,0 +1,108 @@
+package com.bespokeperformance.atlasdbp
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+private object AtlasSettings {
+    private const val PREFS = "atlas_preferences"
+    fun get(context: Context, key: String, fallback: String) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, fallback) ?: fallback
+    fun put(context: Context, key: String, value: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, value).apply()
+    }
+    fun haptics(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("haptics", true)
+    fun haptics(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("haptics", value).apply()
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    var theme by remember { mutableStateOf(AtlasSettings.get(context, "theme", "System")) }
+    var units by remember { mutableStateOf(AtlasSettings.get(context, "units", "Metric")) }
+    var precision by remember { mutableStateOf(AtlasSettings.get(context, "precision", "2")) }
+    var haptics by remember { mutableStateOf(AtlasSettings.haptics(context)) }
+
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("PREFERENCES", style = MaterialTheme.typography.labelMedium)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                listOf("System", "Light", "Dark").forEach { option ->
+                    Row {
+                        RadioButton(selected = theme == option, onClick = {
+                            theme = option; AtlasSettings.put(context, "theme", option)
+                        })
+                        Text(option, modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Measurement", style = MaterialTheme.typography.titleMedium)
+                Text("Units")
+                listOf("Metric", "Imperial").forEach { option ->
+                    Row {
+                        RadioButton(selected = units == option, onClick = {
+                            units = option; AtlasSettings.put(context, "units", option)
+                        })
+                        Text(option, modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+                Text("Numeric precision")
+                listOf("1", "2", "3", "4").forEach { option ->
+                    Row {
+                        RadioButton(selected = precision == option, onClick = {
+                            precision = option; AtlasSettings.put(context, "precision", option)
+                        })
+                        Text("$option decimals", modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+                Text("These preferences affect presentation only; stored values retain full precision.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Haptic feedback", style = MaterialTheme.typography.titleMedium)
+                    Text("For supported controls", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = haptics, onCheckedChange = {
+                    haptics = it; AtlasSettings.haptics(context, it)
+                })
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Local data", style = MaterialTheme.typography.titleMedium)
+                Text("Your data remains on this device. No accounts, cloud sync, analytics, or network services are used.")
+                Text("Device-local backup and restore are the next settings milestone.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text("ATLAS-D.B.P  •  Engine not connected", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
