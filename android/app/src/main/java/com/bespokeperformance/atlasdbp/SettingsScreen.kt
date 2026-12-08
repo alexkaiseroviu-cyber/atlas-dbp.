@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 
 private object AtlasSettings {
@@ -43,6 +44,7 @@ private object AtlasSettings {
 @Composable
 fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
     val context = LocalContext.current
+    val feedbackView = LocalView.current
     var units by remember { mutableStateOf(AtlasSettings.get(context, "units", "Metric")) }
     var precision by remember { mutableStateOf(AtlasSettings.get(context, "precision", "2")) }
     var haptics by remember { mutableStateOf(AtlasSettings.haptics(context)) }
@@ -56,6 +58,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
                 listOf("System", "Light", "Dark").forEach { option ->
                     Row {
                         RadioButton(selected = theme == option, onClick = {
+                            AtlasFeedback.selection(feedbackView, context)
                             onThemeChange(option); AtlasSettings.put(context, "theme", option)
                         })
                         Text(option, modifier = Modifier.padding(top = 12.dp))
@@ -70,6 +73,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
                 listOf("Metric", "Imperial").forEach { option ->
                     Row {
                         RadioButton(selected = units == option, onClick = {
+                            AtlasFeedback.selection(feedbackView, context)
                             units = option; AtlasSettings.put(context, "units", option)
                         })
                         Text(option, modifier = Modifier.padding(top = 12.dp))
@@ -79,6 +83,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
                 listOf("1", "2", "3", "4").forEach { option ->
                     Row {
                         RadioButton(selected = precision == option, onClick = {
+                            AtlasFeedback.selection(feedbackView, context)
                             precision = option; AtlasSettings.put(context, "precision", option)
                         })
                         Text("$option decimals", modifier = Modifier.padding(top = 12.dp))
@@ -96,6 +101,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
                         Text("Native feedback for supported actions", style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = haptics, onCheckedChange = {
+                        AtlasFeedback.selection(feedbackView, context)
                         haptics = it; AtlasSettings.haptics(context, it)
                     })
                 }
@@ -107,6 +113,7 @@ fun SettingsScreen(theme: String, onThemeChange: (String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = systemSfx, onCheckedChange = {
+                        AtlasFeedback.selection(feedbackView, context)
                         systemSfx = it; AtlasSettings.systemSfx(context, it)
                     })
                 }

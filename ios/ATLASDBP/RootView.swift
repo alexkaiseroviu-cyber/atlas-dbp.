@@ -42,6 +42,7 @@ struct RootView: View {
             }
         }
         .tint(.primary)
+        .onChange(of: selected) { _, _ in AtlasFeedback.selection() }
         .preferredColorScheme(AtlasAppearance(rawValue: appearance)?.colorScheme)
     }
 }
@@ -116,6 +117,7 @@ private struct CompareWorkspaceView: View {
                         }
                         .pickerStyle(.menu)
                         .onChange(of: baselineID) { _, value in
+                            AtlasFeedback.selection()
                             if value == comparisonID { comparisonID = setups.first(where: { $0.id != value })?.id }
                         }
                         Picker("Comparison", selection: $comparisonID) {
@@ -124,6 +126,7 @@ private struct CompareWorkspaceView: View {
                             }
                         }
                         .pickerStyle(.menu)
+                        .onChange(of: comparisonID) { _, _ in AtlasFeedback.selection() }
 
                         if let baseline, let comparison {
                             let leftVehicle = vehicle(for: baseline)

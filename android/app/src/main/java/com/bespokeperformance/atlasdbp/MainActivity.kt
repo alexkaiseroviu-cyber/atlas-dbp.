@@ -57,8 +57,10 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AtlasApp() {
+    val context = LocalContext.current
+    val feedbackView = androidx.compose.ui.platform.LocalView.current
     var selected by remember { mutableIntStateOf(0) }
-    var theme by remember { mutableStateOf(androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("atlas_preferences", android.content.Context.MODE_PRIVATE).getString("theme", "System") ?: "System") }
+    var theme by remember { mutableStateOf(context.getSharedPreferences("atlas_preferences", android.content.Context.MODE_PRIVATE).getString("theme", "System") ?: "System") }
     val destination = destinations[selected]
     val dark = theme == "Dark" || (theme == "System" && isSystemInDarkTheme())
     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
@@ -69,7 +71,10 @@ private fun AtlasApp() {
                     destinations.forEachIndexed { index, item ->
                         NavigationBarItem(
                             selected = selected == index,
-                            onClick = { selected = index },
+                            onClick = {
+                                if (selected != index) AtlasFeedback.selection(feedbackView, context)
+                                selected = index
+                            },
                             icon = { Text(item.label.take(1)) },
                             label = { Text(item.label, maxLines = 1) }
                         )

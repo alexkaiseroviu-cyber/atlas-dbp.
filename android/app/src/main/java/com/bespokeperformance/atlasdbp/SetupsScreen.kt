@@ -65,8 +65,16 @@ fun SetupsScreen() {
                             Text("Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(setup.updatedAt)),
                                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { renameTarget = setup; renameText = setup.name }) { Text("Rename") }
-                                TextButton(onClick = { historyTarget = setup; historyRefresh++ }) { Text("History") }
+                                TextButton(onClick = {
+                                    AtlasFeedback.selection(feedbackView, context)
+                                    renameTarget = setup
+                                    renameText = setup.name
+                                }) { Text("Rename") }
+                                TextButton(onClick = {
+                                    AtlasFeedback.selection(feedbackView, context)
+                                    historyTarget = setup
+                                    historyRefresh++
+                                }) { Text("History") }
                                 TextButton(onClick = {
                                     val copy = setup.copy(id = java.util.UUID.randomUUID().toString(),
                                         name = setup.name + " Copy", createdAt = System.currentTimeMillis(),
