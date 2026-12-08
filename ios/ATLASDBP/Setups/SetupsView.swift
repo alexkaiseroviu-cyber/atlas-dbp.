@@ -7,6 +7,7 @@ struct SetupsView: View {
     @State private var showingRename = false
     @State private var renameID: UUID?
     @State private var renameText = ""
+    @State private var historySetup: AtlasSetup?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,12 +52,14 @@ struct SetupsView: View {
                                 renameText = setup.name
                                 showingRename = true
                             }
+                            Button("Revision history", systemImage: "clock.arrow.circlepath") {
+                                historySetup = setup
+                            }
                         }
                         .swipeActions {
-                            Button {
-                                duplicate(setup)
-                            } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                            .tint(.secondary)
+                            Button { duplicate(setup) } label: {
+                                Label("Duplicate", systemImage: "plus.square.on.square")
+                            }.tint(.secondary)
                             Button(role: .destructive) { remove(setup) } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -70,7 +73,20 @@ struct SetupsView: View {
         .sheet(isPresented: $showingCreate) {
             CreateSetupView(vehicles: vehicles) { setup in
                 setups.append(setup)
+                SetupsPersistence.recordRevision(of: setup)
                 SetupsPersistence.save(setups)
+            }
+        }
+        .sheet(item: $historySetup) { setup in
+            SetupHistoryView(setup: setup, revisions: SetupsPersistence.revisions(for: setup.id)) { revision in
+                guard let index = setups.firstIndex(where: { $0.id == setup.id }) else { return }
+                SetupsPersistence.recordRevision(of: setups[index])
+                setups[index].name = revision.name
+                setups[index].notes = revision.notes
+                setups[index].updatedAt = .now
+                SetupsPersistence.recordRevision(of: setups[index])
+                SetupsPersistence.save(setups)
+                historySetup = nil
             }
         }
         .alert("Rename setup", isPresented: $showingRename) {
@@ -81,8 +97,10 @@ struct SetupsView: View {
                       let index = setups.firstIndex(where: { $0.id == id }) else { return }
                 let cleaned = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !cleaned.isEmpty else { return }
+                SetupsPersistence.recordRevision(of: setups[index])
                 setups[index].name = cleaned
                 setups[index].updatedAt = .now
+                SetupsPersistence.recordRevision(of: setups[index])
                 SetupsPersistence.save(setups)
                 renameID = nil
             }
@@ -92,15 +110,51 @@ struct SetupsView: View {
     }
 
     private func duplicate(_ setup: AtlasSetup) {
-        var copy = AtlasSetup(vehicleID: setup.vehicleID, name: setup.name + " Copy", notes: setup.notes)
-        copy.updatedAt = .now
+        let copy = AtlasSetup(vehicleID: setup.vehicleID, name: setup.name + " Copy", notes: setup.notes)
         setups.append(copy)
+        SetupsPersistence.recordRevision(of: copy)
         SetupsPersistence.save(setups)
     }
 
     private func remove(_ setup: AtlasSetup) {
         setups.removeAll { $0.id == setup.id }
         SetupsPersistence.save(setups)
+    }
+}
+
+private struct SetupHistoryView: View {
+    @Environment(\.dismiss) private var dismiss
+    let setup: AtlasSetup
+    let revisions: [AtlasSetupRevision]
+    let onRestore: (AtlasSetupRevision) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if revisions.isEmpty {
+                    ContentUnavailableView("No revision history", systemImage: "clock",
+                        description: Text("A revision is captured when this setup is created or changed."))
+                } else {
+                    List(revisions) { revision in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(revision.name).font(.headline)
+                            if !revision.notes.isEmpty {
+                                Text(revision.notes).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Text(revision.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption.monospaced()).foregroundStyle(.tertiary)
+                            Button("Restore this revision", systemImage: "arrow.uturn.backward") {
+                                onRestore(revision)
+                            }
+                            .buttonStyle(.bordered)
+                        }.padding(.vertical, 5)
+                    }
+                }
+            }
+            .navigationTitle("Revision history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
     }
 }
 
