@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +58,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AtlasApp() {
     var selected by remember { mutableIntStateOf(0) }
+    var theme by remember { mutableStateOf(androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("atlas_preferences", android.content.Context.MODE_PRIVATE).getString("theme", "System") ?: "System") }
     val destination = destinations[selected]
-    MaterialTheme {
+    val dark = theme == "Dark" || (theme == "System" && isSystemInDarkTheme())
+    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
         Scaffold(
             topBar = { TopAppBar(title = { Text(destination.label) }) },
             bottomBar = {
@@ -77,7 +82,7 @@ private fun AtlasApp() {
                     0 -> GarageScreen()
                     2 -> CompareScreen()
                     3 -> SetupsScreen()
-                    5 -> SettingsScreen()
+                    5 -> SettingsScreen(theme = theme, onThemeChange = { theme = it })
                     else -> {
                         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
