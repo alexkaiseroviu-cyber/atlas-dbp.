@@ -5,14 +5,13 @@ struct SettingsView: View {
     @AppStorage(AtlasPreferences.unitsKey) private var units = "Metric"
     @AppStorage(AtlasPreferences.precisionKey) private var precision = 2
     @AppStorage(AtlasPreferences.hapticsKey) private var haptics = true
+    @AppStorage(AtlasPreferences.systemSFXKey) private var systemSFX = true
 
     var body: some View {
         Form {
             Section("Appearance") {
                 Picker("Theme", selection: $appearance) {
-                    ForEach(AtlasAppearance.allCases) { item in
-                        Text(item.label).tag(item.rawValue)
-                    }
+                    ForEach(AtlasAppearance.allCases) { item in Text(item.label).tag(item.rawValue) }
                 }
                 Text("System follows the device appearance. Light and Dark apply within ATLAS-D.B.P.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -33,7 +32,8 @@ struct SettingsView: View {
             }
             Section("Interaction") {
                 Toggle("Haptic feedback", isOn: $haptics)
-                Text("A preference for supported controls; it does not affect calculations or stored data.")
+                Toggle("SYSTEM SFX", isOn: $systemSFX)
+                Text("Native confirmation and warning feedback for meaningful actions. Audio follows the device's alert and silent-mode behavior.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("Local data") {
