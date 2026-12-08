@@ -49,7 +49,7 @@ fun SetupsScreen() {
                 Text("SAVED SETUPS", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Text("${setups.size} setups", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
             }
-            Button(onClick = { showCreate = true }, enabled = vehicles.isNotEmpty()) { Text("New setup") }
+            Button(onClick = { AtlasFeedback.selection(feedbackView, context); showCreate = true }, enabled = vehicles.isNotEmpty()) { Text("New setup") }
         }
         when {
             vehicles.isEmpty() -> Text("Add a vehicle in Garage before creating setups.")
