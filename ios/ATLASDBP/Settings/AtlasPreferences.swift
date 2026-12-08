@@ -30,7 +30,8 @@ enum AtlasFeedback {
     }
 
     static func selection() {
-        haptic(.selection)
+        guard UserDefaults.standard.object(forKey: AtlasPreferences.hapticsKey) as? Bool ?? true else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     static func warning() {
@@ -48,17 +49,6 @@ enum AtlasFeedback {
         UINotificationFeedbackGenerator().notificationOccurred(kind)
     }
 
-    private static func haptic(_ kind: UIImpactFeedbackGenerator.FeedbackStyle) {
-        guard UserDefaults.standard.object(forKey: AtlasPreferences.hapticsKey) as? Bool ?? true else { return }
-        UIImpactFeedbackGenerator(style: kind).impactOccurred()
-    }
-
-    private static func haptic(_ kind: SelectionFeedback) {
-        guard UserDefaults.standard.object(forKey: AtlasPreferences.hapticsKey) as? Bool ?? true else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-
-    private enum SelectionFeedback { case selection }
 
     private static func sound() {
         guard UserDefaults.standard.object(forKey: AtlasPreferences.systemSFXKey) as? Bool ?? true else { return }
