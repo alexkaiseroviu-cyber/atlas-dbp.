@@ -71,7 +71,7 @@ enum AtlasFeedback {
         var pcm = Data()
         for frequency in frequencies {
             for index in 0..<samplesPerTone {
-                let fade = min(1.0, Double(index) / 180.0, Double(samplesPerTone - index) / 180.0)
+                let fade = min(1.0, min(Double(index) / 180.0, Double(samplesPerTone - index) / 180.0))
                 let phase = 2.0 * Double.pi * frequency * Double(index) / Double(sampleRate)
                 let sample = Int16(sin(phase) * fade * 4_200)
                 appendLittleEndian(sample, to: &pcm)
