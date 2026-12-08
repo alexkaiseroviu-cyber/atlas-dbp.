@@ -28,6 +28,7 @@ private enum AtlasTab: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @State private var selected: AtlasTab = .garage
+    @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasAppearance.system.rawValue
     var body: some View {
         TabView(selection: $selected) {
             ForEach(AtlasTab.allCases) { tab in
@@ -41,7 +42,7 @@ struct RootView: View {
             }
         }
         .tint(.primary)
-        .preferredColorScheme(AtlasAppearance(rawValue: UserDefaults.standard.string(forKey: AtlasPreferences.appearanceKey) ?? "system")?.colorScheme)
+        .preferredColorScheme(AtlasAppearance(rawValue: appearance)?.colorScheme)
     }
 }
 
