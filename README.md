@@ -17,7 +17,7 @@ ATLAS is being migrated to an Expo / React Native application targeting iOS and 
 
 `npm install` then `npx expo start`.
 
-For native device testing and custom native modules, use an Expo development build rather than Expo Go.
+Expo Go can preview the current JavaScript-only interface with a compatible Expo Go SDK. Use an Expo development build for custom native modules, including the future C++ engine bridge.
 
 ## EAS build profiles
 
@@ -31,4 +31,4 @@ The C++17 engine remains the authoritative calculation layer. Integrate it throu
 
 ## Preserved native foundations
 
-The previous SwiftUI and Jetpack Compose source trees remain in `ios/` and `android/` during migration as reference implementations. The Expo project root is the new JavaScript runtime entry point.
+The previous SwiftUI and Jetpack Compose source trees are preserved under `legacy-native/ios/` and `legacy-native/android/`. They are retained as reference implementations and are not Expo build directories. Expo will generate its own native iOS and Android projects during prebuild / EAS Build.
