@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "ATLAS-D.B.P",
+    "slug": "atlas-dbp",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "atlasdbp",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bespokeperformance.atlasdbp"
+    },
+    "android": {
+      "package": "com.bespokeperformance.atlasdbp",
+      "adaptiveIcon": {
+        "backgroundColor": "#08090B"
+      }
+    }
+  }
+}
