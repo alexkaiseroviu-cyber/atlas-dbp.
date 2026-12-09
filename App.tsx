@@ -45,7 +45,7 @@ export default function App() {
     ? { bg: '#08090B', panel: '#111317', raised: '#1B1F24', line: '#2A3038', text: '#F5F6F7', muted: '#A1A8B1', accent: '#D8DDE3', green: '#48B987', orange: '#E4A45D', red: '#E16B6B' }
     : { bg: '#F3F4F5', panel: '#FFFFFF', raised: '#E8EAED', line: '#D4D8DD', text: '#15181C', muted: '#626B75', accent: '#343B44', green: '#16865A', orange: '#A96A20', red: '#C44949' };
   const feedback = () => { if (prefs.haptics) Vibration.vibrate(8); };
-  const updatePref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => { feedback(); setPrefs(old => ({ ...old, [key]: value })); };
+  const updatePref = <K extends keyof Prefs,>(key: K, value: Prefs[K]) => { feedback(); setPrefs(old => ({ ...old, [key]: value })); };
   const selectedVehicle = vehicleId || (vehicles[0] ? vehicles[0].id : '');
   const findVehicle = (id: string) => vehicles.find(v => v.id === id);
   const addVehicle = () => {
