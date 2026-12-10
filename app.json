@@ -15,6 +15,12 @@
       "adaptiveIcon": {
         "backgroundColor": "#08090B"
       }
+    },
+    "owner": "alexkaiserdvplr",
+    "extra": {
+      "eas": {
+        "projectId": "96be5fe0-43fd-4d1f-a350-3a602725159f"
+      }
     }
   }
 }
