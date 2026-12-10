@@ -1,193 +1,111 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { toEngineVehicleInput, unitLabels, type EngineVehicleInput, type Drivetrain } from './src/units';
 
-type Tab = 'Garage' | 'Tune' | 'Compare' | 'Setups' | 'Lap Analysis' | 'Settings';
-type Vehicle = { id: string; game: string; year: string; make: string; model: string; physical?: EngineVehicleInput };
-type Setup = { id: string; vehicleId: string; name: string; notes: string; updatedAt: number };
-type Prefs = { units: 'Metric' | 'Imperial'; precision: number; haptics: boolean; appearance: 'Dark' | 'Light' | 'System' };
-const TABS: Tab[] = ['Garage', 'Tune', 'Compare', 'Setups', 'Lap Analysis', 'Settings'];
-const KEY = { vehicles: 'atlas.vehicles.v1', setups: 'atlas.setups.v1', prefs: 'atlas.preferences.v1' };
-const DEFAULT_PREFS: Prefs = { units: 'Metric', precision: 2, haptics: true, appearance: 'Dark' };
+type Screen = 'Garage' | 'Build' | 'Tune' | 'Compare' | 'Setups' | 'Laps';
+type Game = 'Forza Horizon 5' | 'Forza Horizon 6' | 'Forza Motorsport (2023)';
+type Drivetrain = 'AWD' | 'RWD' | 'FWD';
+type Vehicle = { id:string; game:Game; year:string; make:string; model:string; pi:string; className:string; weight:string; front:string; drivetrain:Drivetrain; power:string; torque:string; build:string; upgrades:Record<string,string[]> };
+type Tune = { id:string; vehicleId:string; name:string; game:Game; discipline:string; objective:string; values:Record<string,number[]>; updated:number };
+const GAMES:Game[]=['Forza Horizon 5','Forza Horizon 6','Forza Motorsport (2023)'];
+const HORIZON=['Circuit / Road Course','Street / Road Sport','Hillclimb / Touge','Oval / Speedway','Drag','Drift','Rally Stage','Rallycross','Cross-Country / Off-Road Racing'];
+const MOTORSPORT=['Circuit · Grip Race','Circuit · Time Attack / Qualifying','Circuit · Endurance / Race Pace','Oval / Speedway · Sprint','Oval / Speedway · Endurance','Drift · Drift Zone / Score','Drift · Drift Meetup'];
+const TABS=['Tires','Gearing','Alignment','Antiroll Bars','Springs','Damping','Aero','Brake','Differential'];
+const UPGRADE_GROUPS:Record<string,string[]> = {
+  'ENGINE':['Air filter','Intake manifold','Fuel system','Ignition','Exhaust','Camshaft','Valves','Engine block','Pistons / compression','Displacement','Oil / cooling','Flywheel','Engine swap','Aspiration conversion'],
+  'PLATFORM & HANDLING':['Brakes','Springs and dampers','Front antiroll bars','Rear antiroll bars','Chassis reinforcement','Weight reduction'],
+  'DRIVETRAIN':['Clutch','Transmission','Driveline','Differential','Drivetrain conversion'],
+  'TIRES & RIMS':['Tire compound','Front tire width','Rear tire width','Track width','Rim style / weight'],
+  'AERO & APPEARANCE':['Front aero','Rear wing','Forza aero package']
+};
+const DEFAULT_VEHICLE:Vehicle={id:'demo-911',game:'Forza Horizon 5',year:'2021',make:'Porsche',model:'911 GT3',pi:'S1 =a1b2c3d4e5f6',className:'S1',weight:'1,435 kg',front:'39%',drivetrain:'RWD',power:'502 kW',torque:'470 N·m',build:'Road course baseline',upgrades:{'ENGINE':['Air filter','Exhaust'],'PLATFORM & HANDLING':['Brakes','Springs and dampers'],'DRIVETRAIN':['Transmission','Differential'],'TIRES & RIMS':['Tire compound','Rear tire width'],'AERO & APPEARANCE':['Rear wing']}};
+const INITIAL_VALUES:Record<string,number[]>={'Tires':[27.0,27.5],'Gearing':[3.40,2.20,1.60,1.25,1.00,0.82,0.68],'Alignment':[-1.5,-1.2,0.0,0.0,6.0],'Antiroll Bars':[24.0,20.0],'Springs':[550,480,12.0,12.5],'Damping':[8.0,7.5,5.0,4.8],'Aero':[150,220],'Brake':[52,100],'Differential':[35,20,60,40]};
+const PARAMS:Record<string,string[]>={'Tires':['Front pressure','Rear pressure'],'Gearing':['Final drive','1st gear','2nd gear','3rd gear','4th gear','5th gear','6th gear'],'Alignment':['Front camber','Rear camber','Front toe','Rear toe','Caster'],'Antiroll Bars':['Front stiffness','Rear stiffness'],'Springs':['Front spring rate','Rear spring rate','Front ride height','Rear ride height'],'Damping':['Front rebound','Rear rebound','Front bump','Rear bump'],'Aero':['Front downforce','Rear downforce'],'Brake':['Balance','Pressure'],'Differential':['Front acceleration','Front deceleration','Rear acceleration','Rear deceleration']};
+const KEY='atlas.mockup.v1';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
-export default function App() {
-  const [tab, setTab] = useState<Tab>('Garage');
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [setups, setSetups] = useState<Setup[]>([]);
-  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
-  const [loaded, setLoaded] = useState(false);
-  const [modal, setModal] = useState<'vehicle' | 'setup' | null>(null);
-  const [game, setGame] = useState('Forza Horizon 5');
-  const [year, setYear] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [mass, setMass] = useState('');
-  const [frontWeightPercent, setFrontWeightPercent] = useState('');
-  const [wheelbase, setWheelbase] = useState('');
-  const [track, setTrack] = useState('');
-  const [tireDiameter, setTireDiameter] = useState('');
-  const [power, setPower] = useState('');
-  const [torque, setTorque] = useState('');
-  const [drivetrain, setDrivetrain] = useState<Drivetrain>('AWD');
-  const [adjustableAero, setAdjustableAero] = useState(false);
-  const [vehicleId, setVehicleId] = useState('');
-  const [setupName, setSetupName] = useState('');
-  const [notes, setNotes] = useState('');
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const values = await Promise.all([AsyncStorage.getItem(KEY.vehicles), AsyncStorage.getItem(KEY.setups), AsyncStorage.getItem(KEY.prefs)]);
-        if (values[0]) setVehicles(JSON.parse(values[0]));
-        if (values[1]) setSetups(JSON.parse(values[1]));
-        if (values[2]) setPrefs({ ...DEFAULT_PREFS, ...JSON.parse(values[2]) });
-      } catch { Alert.alert('Storage warning', 'Some saved local data could not be loaded.'); }
-      finally { setLoaded(true); }
-    })();
-  }, []);
-  useEffect(() => { if (loaded) AsyncStorage.setItem(KEY.vehicles, JSON.stringify(vehicles)).catch(() => {}); }, [vehicles, loaded]);
-  useEffect(() => { if (loaded) AsyncStorage.setItem(KEY.setups, JSON.stringify(setups)).catch(() => {}); }, [setups, loaded]);
-  useEffect(() => { if (loaded) AsyncStorage.setItem(KEY.prefs, JSON.stringify(prefs)).catch(() => {}); }, [prefs, loaded]);
-
-  const dark = prefs.appearance !== 'Light';
-  const C = dark
-    ? { bg: '#08090B', panel: '#111317', raised: '#1B1F24', line: '#2A3038', text: '#F5F6F7', muted: '#A1A8B1', accent: '#D8DDE3', green: '#48B987', orange: '#E4A45D', red: '#E16B6B' }
-    : { bg: '#F3F4F5', panel: '#FFFFFF', raised: '#E8EAED', line: '#D4D8DD', text: '#15181C', muted: '#626B75', accent: '#343B44', green: '#16865A', orange: '#A96A20', red: '#C44949' };
-  const feedback = () => { if (prefs.haptics) Vibration.vibrate(8); };
-  const updatePref = <K extends keyof Prefs,>(key: K, value: Prefs[K]) => { feedback(); setPrefs(old => ({ ...old, [key]: value })); };
-  const selectedVehicle = vehicleId || (vehicles[0] ? vehicles[0].id : '');
-  const findVehicle = (id: string) => vehicles.find(v => v.id === id);
-  const addVehicle = () => {
-    if (!make.trim() || !model.trim()) { Alert.alert('Vehicle details required', 'Enter a manufacturer and model.'); return; }
-    const physicalValues = [mass, frontWeightPercent, wheelbase, track, tireDiameter, power, torque];
-    const hasPhysicalInput = physicalValues.some(value => value.trim().length > 0);
-    let physical: EngineVehicleInput | undefined;
-    if (hasPhysicalInput) {
-      if (physicalValues.some(value => value.trim().length === 0)) {
-        Alert.alert('Incomplete physical specifications', 'Enter all seven numeric physical values, or leave all of them blank.');
-        return;
-      }
-      try {
-        physical = toEngineVehicleInput({
-          mass: Number(mass), frontWeightPercent: Number(frontWeightPercent),
-          wheelbase: Number(wheelbase), track: Number(track), tireDiameter: Number(tireDiameter),
-          drivetrain, adjustableAero, power: Number(power), torque: Number(torque),
-        }, prefs.units);
-      } catch (error) {
-        Alert.alert('Physical specifications rejected', error instanceof Error ? error.message : 'Check the entered values.');
-        return;
-      }
-    }
-    const v: Vehicle = { id: String(Date.now()), game, year: year.trim(), make: make.trim(), model: model.trim(), physical };
-    setVehicles(old => [...old, v]); setVehicleId(v.id); setMake(''); setModel(''); setYear('');
-    setMass(''); setFrontWeightPercent(''); setWheelbase(''); setTrack(''); setTireDiameter(''); setPower(''); setTorque('');
-    setDrivetrain('AWD'); setAdjustableAero(false); setModal(null); feedback();
-  };
-  const addSetup = () => {
-    if (!selectedVehicle) { Alert.alert('Select a vehicle', 'Add a vehicle in Garage first.'); return; }
-    if (!setupName.trim()) { Alert.alert('Setup name required', 'Enter a setup name.'); return; }
-    setSetups(old => [{ id: String(Date.now()), vehicleId: selectedVehicle, name: setupName.trim(), notes: notes.trim(), updatedAt: Date.now() }, ...old]);
-    setSetupName(''); setNotes(''); setModal(null); feedback();
-  };
-  const removeVehicle = (id: string) => Alert.alert('Remove vehicle?', 'Saved setup records will remain.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { setVehicles(old => old.filter(v => v.id !== id)); if (vehicleId === id) setVehicleId(''); } }]);
-  const removeSetup = (id: string) => Alert.alert('Delete setup?', 'This cannot be undone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => setSetups(old => old.filter(s => s.id !== id)) }]);
-
-  const heading = (eyebrow: string, title: string, subtitle: string) => <View style={{ marginBottom: 5 }}><Text style={[S.eyebrow, { color: C.muted }]}>{eyebrow.toUpperCase()}</Text><Text style={[S.title, { color: C.text }]}>{title}</Text><Text style={[S.subtitle, { color: C.muted }]}>{subtitle}</Text></View>;
-  const card = (content: React.ReactNode, key?: string) => <View key={key} style={[S.card, { backgroundColor: C.panel, borderColor: C.line }]}>{content}</View>;
-  const button = (label: string, fn: () => void, secondary = false) => <Pressable onPress={() => { feedback(); fn(); }} style={[S.button, { backgroundColor: secondary ? C.raised : C.accent }]}><Text style={{ color: secondary ? C.text : (dark ? '#08090B' : '#FFFFFF'), fontWeight: '900', letterSpacing: 0.5 }}>{label}</Text></Pressable>;
-  const chip = (label: string, active: boolean, fn: () => void) => <Pressable onPress={() => { feedback(); fn(); }} style={[S.chip, { borderColor: active ? C.accent : C.line, backgroundColor: active ? C.raised : 'transparent' }]}><Text style={{ color: C.text, fontSize: 11, fontWeight: active ? '800' : '500' }}>{label}</Text></Pressable>;
-  const field = (label: string, value: string, onChange: (v: string) => void, placeholder: string, numeric = false) => <View style={{ gap: 6, marginTop: 10 }}><Text style={[S.eyebrow, { color: C.muted }]}>{label}</Text><TextInput value={value} onChangeText={onChange} keyboardType={numeric ? 'decimal-pad' : 'default'} placeholder={placeholder} placeholderTextColor={C.muted} style={[S.input, { color: C.text, backgroundColor: C.raised, borderColor: C.line }]} /></View>;
-  const metric = (label: string, value: string) => <View style={[S.metric, { backgroundColor: C.panel, borderColor: C.line }]}><Text style={[S.metricValue, { color: C.text }]}>{value}</Text><Text style={[S.eyebrow, { color: C.muted }]}>{label}</Text></View>;
-
-  let body: React.ReactNode;
-  if (!loaded) body = <Text style={{ color: C.muted }}>Loading local workspace…</Text>;
-  else if (tab === 'Garage') body = <>
-    {heading('Vehicle workspace', 'Garage', 'Locally stored vehicle profiles.')}
-    <View style={{ flexDirection: 'row', gap: 8 }}>{metric('VEHICLES', String(vehicles.length))}{metric('SETUPS', String(setups.length))}{metric('GAMES', '03')}</View>
-    {button('+ ADD VEHICLE', () => setModal('vehicle'))}
-    {vehicles.length === 0 ? card(<><Text style={[S.cardTitle, { color: C.text }]}>No vehicles yet</Text><Text style={[S.body, { color: C.muted }]}>Add a vehicle profile to organize tuning work. Vehicle details are user-entered; no verified catalog is connected.</Text></>) : vehicles.map(v => card(<>
-      <View style={S.row}><View style={{ flex: 1 }}><Text style={[S.eyebrow, { color: C.muted }]}>{v.game.toUpperCase()} {v.year ? '· ' + v.year : ''}</Text><Text style={[S.cardTitle, { color: C.text }]}>{v.make} {v.model}</Text></View><Pressable onPress={() => removeVehicle(v.id)}><Text style={{ color: C.red, fontWeight: '800' }}>REMOVE</Text></Pressable></View>
-      {chip(selectedVehicle === v.id ? 'SELECTED' : 'SELECT VEHICLE', selectedVehicle === v.id, () => setVehicleId(v.id))}
-      {v.physical ? <Text style={[S.body, { color: C.muted }]}>PHYSICAL INPUTS SAVED · SI ENGINE UNITS · {v.physical.drivetrain === 0 ? 'FWD' : v.physical.drivetrain === 1 ? 'RWD' : 'AWD'}</Text> : <Text style={[S.body, { color: C.muted }]}>Physical specifications not entered.</Text>}
-    </>, v.id))}
-  </>;
-  else if (tab === 'Setups') body = <>
-    {heading('Tuning library', 'Setups', 'Organize setup records and notes by vehicle.')}
-    {button('+ CREATE SETUP', () => setModal('setup'))}
-    {setups.length === 0 ? card(<><Text style={[S.cardTitle, { color: C.text }]}>No saved setups</Text><Text style={[S.body, { color: C.muted }]}>Create a setup record after adding a vehicle. Engine-backed tuning values are not available yet.</Text></>) : setups.map(s => {
-      const v = findVehicle(s.vehicleId);
-      return card(<><View style={S.row}><Text style={[S.cardTitle, { color: C.text, flex: 1 }]}>{s.name}</Text><Pressable onPress={() => removeSetup(s.id)}><Text style={{ color: C.red, fontWeight: '800' }}>DELETE</Text></Pressable></View><Text style={[S.body, { color: C.muted }]}>{v ? v.make + ' ' + v.model + ' · ' + v.game : 'Vehicle record unavailable'}</Text><Text style={[S.body, { color: C.text }]}>{s.notes || 'No notes added.'}</Text><Text style={[S.eyebrow, { color: C.muted }]}>UPDATED {new Date(s.updatedAt).toLocaleDateString()}</Text></>, s.id);
-    })}
-  </>;
-  else if (tab === 'Compare') body = <>
-    {heading('Workspace review', 'Compare', 'Comparison is limited to saved setup metadata.')}
-    {setups.length < 2 ? card(<><Text style={[S.cardTitle, { color: C.text }]}>Two setups required</Text><Text style={[S.body, { color: C.muted }]}>Save at least two setup records. Parameter and performance comparisons are not connected.</Text></>) : setups.slice(0, 2).map(s => {
-      const v = findVehicle(s.vehicleId);
-      return card(<><Text style={[S.eyebrow, { color: C.muted }]}>SAVED SETUP</Text><Text style={[S.cardTitle, { color: C.text }]}>{s.name}</Text><Text style={[S.body, { color: C.muted }]}>{v ? v.make + ' ' + v.model : 'Vehicle unavailable'}</Text><Text style={[S.body, { color: C.text }]}>{s.notes || 'No notes'}</Text></>, s.id);
-    })}
-    {card(<Text style={[S.body, { color: C.orange }]}>No performance score, tuning delta, lap-time prediction, or recommendation is generated.</Text>)}
-  </>;
-  else if (tab === 'Tune' || tab === 'Lap Analysis') {
-    const tune = tab === 'Tune';
-    body = <>{heading('Engine connection required', tab, tune ? 'Tuning workspace and parameter controls.' : 'Lap ingestion and verified lap analytics.')}
-      {card(<><View style={[S.dot, { backgroundColor: C.orange }]} /><Text style={[S.cardTitle, { color: C.text, marginTop: 10 }]}>ENGINE NOT INTEGRATED</Text><Text style={[S.body, { color: C.muted }]}>This feature remains unavailable until the documented ATLAS C ABI and C++17 engine are integrated and built for both platforms.</Text></>)}
-      {card(<><Text style={[S.eyebrow, { color: C.muted }]}>CURRENTLY DISABLED</Text><Text style={[S.body, { color: C.text }]}>No tuning calculations, range validation, performance conclusions, lap ingestion, or analytics are performed.</Text></>)}
-    </>;
-  } else body = <>
-    {heading('Application controls', 'Settings', 'Preferences are stored locally on this device.')}
-    {card(<><Text style={[S.cardTitle, { color: C.text }]}>Appearance</Text><View style={S.chips}>{(['Dark', 'Light', 'System'] as const).map(x => chip(x, prefs.appearance === x, () => updatePref('appearance', x)))}</View></>)}
-    {card(<><Text style={[S.cardTitle, { color: C.text }]}>Units</Text><View style={S.chips}>{(['Metric', 'Imperial'] as const).map(x => chip(x, prefs.units === x, () => updatePref('units', x)))}</View></>)}
-    {card(<><Text style={[S.cardTitle, { color: C.text }]}>Numeric precision</Text><View style={S.chips}>{[1, 2, 3, 4].map(x => chip(x + ' decimals', prefs.precision === x, () => updatePref('precision', x)))}</View></>)}
-    {card(<View style={S.row}><View style={{ flex: 1 }}><Text style={[S.cardTitle, { color: C.text }]}>Haptic feedback</Text><Text style={[S.body, { color: C.muted }]}>Short device vibration on supported actions.</Text></View>{chip(prefs.haptics ? 'ON' : 'OFF', prefs.haptics, () => updatePref('haptics', !prefs.haptics))}</View>)}
-    {card(<><Text style={[S.eyebrow, { color: C.muted }]}>DATA & PRIVACY</Text><Text style={[S.body, { color: C.text }]}>Vehicle profiles, setup records, and preferences are stored on-device. No account, telemetry, cloud sync, or network dependency is configured.</Text></>)}
-    {card(<><Text style={[S.eyebrow, { color: C.muted }]}>MIGRATION STATUS</Text><Text style={[S.body, { color: C.text }]}>Expo / React Native interface foundation. C++ engine integration and store release validation remain outstanding.</Text></>)}
-  </>;
-
-  return <SafeAreaView style={[S.safe, { backgroundColor: C.bg }]}>
-    <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-    <View style={[S.header, { borderBottomColor: C.line }]}><View><Text style={[S.brand, { color: C.text }]}>ATLAS<Text style={{ color: C.muted }}>-D.B.P</Text></Text><Text style={[S.eyebrow, { color: C.muted, marginTop: 3 }]}>DIVISION OF BESPOKE PERFORMANCE</Text></View><View style={[S.local, { borderColor: C.line }]}><View style={[S.dot, { backgroundColor: C.green, width: 6, height: 6 }]} /><Text style={[S.eyebrow, { color: C.muted }]}>LOCAL</Text></View></View>
-    <ScrollView contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">{body}</ScrollView>
-    <View style={[S.nav, { backgroundColor: C.panel, borderTopColor: C.line }]}>{TABS.map(t => <Pressable key={t} onPress={() => { feedback(); setTab(t); }} style={S.navItem}><View style={[S.navMark, { backgroundColor: tab === t ? C.accent : 'transparent' }]} /><Text numberOfLines={1} style={{ color: tab === t ? C.text : C.muted, fontSize: 8, fontWeight: tab === t ? '900' : '600' }}>{t === 'Lap Analysis' ? 'LAPS' : t.toUpperCase()}</Text></Pressable>)}</View>
-    <Modal visible={modal !== null} transparent animationType="slide" onRequestClose={() => setModal(null)}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={S.backdrop}><View style={[S.modal, { backgroundColor: C.panel, borderColor: C.line }]}>
-        <View style={S.row}><Text style={[S.cardTitle, { color: C.text }]}>{modal === 'vehicle' ? 'Add vehicle' : 'Create setup'}</Text><Pressable onPress={() => setModal(null)}><Text style={{ color: C.muted, fontWeight: '800' }}>CLOSE</Text></Pressable></View>
-        {modal === 'vehicle' ? <>
-          <Text style={[S.eyebrow, { color: C.muted }]}>GAME</Text><View style={S.chips}>{['Forza Horizon 5', 'Forza Horizon 6', 'Forza Motorsport (2023)'].map(g => chip(g.replace('Forza ', '').replace(' (2023)', ''), game === g, () => setGame(g)))}</View>
-          {field('YEAR (OPTIONAL)', year, setYear, 'e.g. 2022')}{field('MANUFACTURER', make, setMake, 'e.g. Porsche')}{field('MODEL', model, setModel, 'e.g. 911 GT3')}
-          <View style={{ gap: 5, marginTop: 12 }}><Text style={[S.eyebrow, { color: C.muted }]}>PHYSICAL SPECIFICATIONS · OPTIONAL</Text><Text style={[S.body, { color: C.muted }]}>User-entered vehicle measurements. Complete every numeric field or leave this section blank. Values are converted to SI before engine integration.</Text></View>
-          {(() => { const u = unitLabels(prefs.units); return <>
-            {field('MASS (' + u.mass + ')', mass, setMass, 'e.g. ' + (prefs.units === 'Metric' ? '1500' : '3307'), true)}
-            {field('FRONT WEIGHT (%)', frontWeightPercent, setFrontWeightPercent, 'e.g. 55', true)}
-            {field('WHEELBASE (' + u.length + ')', wheelbase, setWheelbase, 'e.g. ' + (prefs.units === 'Metric' ? '2.7' : '106.3'), true)}
-            {field('TRACK WIDTH (' + u.length + ')', track, setTrack, 'e.g. ' + (prefs.units === 'Metric' ? '1.6' : '63'), true)}
-            {field('TIRE DIAMETER (' + u.length + ')', tireDiameter, setTireDiameter, 'e.g. ' + (prefs.units === 'Metric' ? '0.68' : '26.8'), true)}
-            {field('POWER (' + u.power + ')', power, setPower, 'e.g. ' + (prefs.units === 'Metric' ? '400' : '536'), true)}
-            {field('TORQUE (' + u.torque + ')', torque, setTorque, 'e.g. ' + (prefs.units === 'Metric' ? '600' : '443'), true)}
-          </>; })()}
-          <Text style={[S.eyebrow, { color: C.muted, marginTop: 8 }]}>DRIVETRAIN</Text>
-          <View style={S.chips}>{(['FWD', 'RWD', 'AWD'] as const).map(value => chip(value, drivetrain === value, () => setDrivetrain(value)))}</View>
-          <View style={S.row}><Text style={[S.body, { color: C.text }]}>Adjustable aero</Text>{chip(adjustableAero ? 'YES' : 'NO', adjustableAero, () => setAdjustableAero(value => !value))}</View>
-          {button('SAVE VEHICLE', addVehicle)}
-        </> : <>
-          <Text style={[S.eyebrow, { color: C.muted }]}>VEHICLE</Text><View style={S.chips}>{vehicles.map(v => chip(v.make + ' ' + v.model, selectedVehicle === v.id, () => setVehicleId(v.id)))}</View>
-          {field('SETUP NAME', setupName, setSetupName, 'e.g. Road racing')}
-          <View style={{ gap: 6, marginTop: 10 }}><Text style={[S.eyebrow, { color: C.muted }]}>NOTES</Text><TextInput multiline value={notes} onChangeText={setNotes} placeholder="Add setup notes…" placeholderTextColor={C.muted} style={[S.input, { minHeight: 85, textAlignVertical: 'top', color: C.text, backgroundColor: C.raised, borderColor: C.line }]} /></View>
-          {button('SAVE SETUP', addSetup)}
-        </>}
-      </View></KeyboardAvoidingView>
-    </Modal>
-  </SafeAreaView>;
+export default function App(){
+ const [screen,setScreen]=useState<Screen>('Garage');
+ const [vehicles,setVehicles]=useState<Vehicle[]>([DEFAULT_VEHICLE]);
+ const [selectedId,setSelectedId]=useState(DEFAULT_VEHICLE.id);
+ const [tunes,setTunes]=useState<Tune[]>([]);
+ const [activeTune,setActiveTune]=useState<Tune|null>(null);
+ const [game,setGame]=useState<Game>(DEFAULT_VEHICLE.game);
+ const [discipline,setDiscipline]=useState(HORIZON[0]);
+ const [tuneTab,setTuneTab]=useState('Tires');
+ const [values,setValues]=useState<Record<string,number[]>>(INITIAL_VALUES);
+ const [buildName,setBuildName]=useState('Road course baseline');
+ const [addOpen,setAddOpen]=useState(false);
+ const [draft,setDraft]=useState({year:'2024',make:'BMW',model:'M4 Competition',pi:'S1 850',weight:'1,650 kg',front:'53%',power:'375 kW',torque:'650 N·m',drivetrain:'RWD' as Drivetrain});
+ const [prefs,setPrefs]=useState({units:'Metric',haptics:true,precision:1});
+ const [loaded,setLoaded]=useState(false);
+ const [lapMode,setLapMode]=useState('Circuit');
+ const [compareIds,setCompareIds]=useState<string[]>([]);
+ useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);if(d.vehicles?.length)setVehicles(d.vehicles);if(d.tunes)setTunes(d.tunes);if(d.prefs)setPrefs(p=>({...p,...d.prefs}));if(d.selectedId)setSelectedId(d.selectedId);}}catch{Alert.alert('Local data','Could not restore the previous prototype session.');}finally{setLoaded(true);}})();},[]);
+ useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify({vehicles,tunes,prefs,selectedId})).catch(()=>Alert.alert('Storage warning','Unable to save prototype changes locally.'));},[loaded,vehicles,tunes,prefs,selectedId]);
+ const vehicle=vehicles.find(v=>v.id===selectedId)||vehicles[0];
+ const disciplines=game==='Forza Motorsport (2023)'?MOTORSPORT:HORIZON;
+ const palette={bg:'#080A0D',panel:'#11151A',panel2:'#171D24',line:'#29313A',white:'#F4F6F8',muted:'#89939E',silver:'#C1CAD3',green:'#65C79A',orange:'#E7A65D',red:'#E36F70'};
+ const styles=useMemo(()=>makeStyles(palette),[]);
+ const card=(children:React.ReactNode,extra?:any)=><View style={[styles.card,extra]}>{children}</View>;
+ const label=(s:string)=><Text style={styles.label}>{s.toUpperCase()}</Text>;
+ const title=(eyebrow:string,name:string,sub:string)=><View style={{gap:5,marginBottom:8}}>{label(eyebrow)}<Text style={styles.pageTitle}>{name}</Text><Text style={styles.sub}>{sub}</Text></View>;
+ const btn=(text:string,onPress:()=>void,kind:'primary'|'secondary'|'quiet'='secondary',small=false)=><Pressable onPress={onPress} style={[styles.button,kind==='primary'?styles.primary:kind==='quiet'?styles.quiet:styles.secondary,small&&{minHeight:34,paddingHorizontal:10}]}><Text style={[styles.buttonText,kind==='primary'&&{color:'#080A0D'},small&&{fontSize:10}]}>{text}</Text></Pressable>;
+ const pill=(text:string,active:boolean,onPress:()=>void)=><Pressable onPress={onPress} style={[styles.pill,active&&styles.pillActive]}><Text style={[styles.pillText,active&&{color:palette.white}]}>{text}</Text></Pressable>;
+ const row=(left:string,right:string)=><View style={styles.dataRow}><Text style={styles.dataLabel}>{left}</Text><Text style={styles.dataValue}>{right}</Text></View>;
+ const section=(name:string,children:React.ReactNode)=><View style={{gap:10,marginTop:8}}><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{name}</Text><View style={styles.rule}/></View>{children}</View>;
+ const selectedTune=activeTune||tunes.find(t=>t.vehicleId===vehicle.id)||null;
+ const changeValue=(index:number,delta:number)=>setValues(old=>({...old,[tuneTab]:(old[tuneTab]||INITIAL_VALUES[tuneTab]).map((v,i)=>i===index?Math.round((v+delta)*100)/100:v)}));
+ const createVehicle=()=>{if(!draft.make.trim()||!draft.model.trim()){Alert.alert('Vehicle required','Enter a manufacturer and model.');return;}const v:Vehicle={id:uid(),game,year:draft.year,make:draft.make,model:draft.model,pi:draft.pi,className:draft.pi.split(' ')[0],weight:draft.weight,front:draft.front,drivetrain:draft.drivetrain,power:draft.power,torque:draft.torque,build:'Stock / unconfigured',upgrades:{}};setVehicles(old=>[...old,v]);setSelectedId(v.id);setAddOpen(false);setScreen('Build');};
+ const toggleUpgrade=(group:string,item:string)=>setVehicles(old=>old.map(v=>v.id!==vehicle.id?v:{...v,upgrades:{...v.upgrades,[group]:(v.upgrades[group]||[]).includes(item)?(v.upgrades[group]||[]).filter(x=>x!==item):[...(v.upgrades[group]||[]),item]}}));
+ const saveTune=()=>{const t:Tune={id:uid(),vehicleId:vehicle.id,name:discipline+' · '+vehicle.build,game,discipline,objective:discipline,values:{...values},updated:Date.now()};setTunes(old=>[t,...old]);setActiveTune(t);Alert.alert('Prototype tune saved','Saved locally as a mockup record. No engineering calculations were run.');};
+ const gamePicker=<View style={styles.wrap}>{GAMES.map(g=>pill(g.replace('Forza ','').replace(' (2023)',''),game===g,()=>{setGame(g);setDiscipline(g==='Forza Motorsport (2023)'?MOTORSPORT[0]:HORIZON[0]);}))}</View>;
+ let body:React.ReactNode=null;
+ if(screen==='Garage')body=<>
+  {title('Vehicle workspace','Garage','Your vehicle profiles and build library.')}
+  <View style={styles.hero}><View style={{flex:1,gap:7}}>{label('ACTIVE VEHICLE')}<Text style={styles.heroName}>{vehicle.make} {vehicle.model}</Text><Text style={styles.sub}>{vehicle.game}  ·  {vehicle.year}  ·  {vehicle.pi}</Text><View style={styles.wrap}>{pill(vehicle.drivetrain,true,()=>{})}{pill(vehicle.className+' CLASS',true,()=>{})}</View></View><View style={styles.heroIcon}><Text style={styles.heroIconText}>A</Text></View></View>
+  <View style={styles.stats}>{[['VEHICLES',String(vehicles.length)],['SAVED TUNES',String(tunes.length)],['BUILDS',String(vehicles.length)]] .map(([a,b])=><View style={styles.stat} key={a}><Text style={styles.statValue}>{b}</Text>{label(a)}</View>)}</View>
+  {section('VEHICLE PROFILES',<>{vehicles.map(v=><Pressable key={v.id} onPress={()=>setSelectedId(v.id)} style={[styles.vehicleRow,v.id===vehicle.id&&styles.vehicleSelected]}><View style={styles.carMark}><Text style={styles.carMarkText}>{v.make.slice(0,1)}</Text></View><View style={{flex:1,gap:4}}><Text style={styles.cardTitle}>{v.make} {v.model}</Text><Text style={styles.sub}>{v.game} · {v.year} · {v.pi} · {v.drivetrain}</Text></View><Text style={styles.chevron}>{v.id===vehicle.id?'ACTIVE':'›'}</Text></Pressable>)}{btn('+ ADD VEHICLE',()=>setAddOpen(true),'primary')}</>)}
+  {section('CURRENT BUILD',card(<><Text style={styles.cardTitle}>{vehicle.build}</Text><Text style={styles.sub}>{Object.values(vehicle.upgrades).reduce((n,a)=>n+a.length,0)} upgrade selections · {vehicle.drivetrain}</Text><View style={styles.wrap}>{btn('EDIT BUILD',()=>setScreen('Build'),'secondary',true)}{btn('CREATE TUNE',()=>setScreen('Tune'),'primary',true)}</View></>))}
+ </>;
+ else if(screen==='Build')body=<>
+  {title('Configuration workspace','Vehicle build','Configure the exact installed parts before creating a tune.')}
+  {card(<>{label('SELECT VEHICLE')}<View style={styles.wrap}>{vehicles.map(v=>pill(v.make+' '+v.model,v.id===vehicle.id,()=>setSelectedId(v.id)))}</View><Text style={styles.cardTitle}>{vehicle.make} {vehicle.model}</Text><View style={styles.grid2}>{[['GAME',vehicle.game],['PERFORMANCE INDEX',vehicle.pi],['WEIGHT',vehicle.weight],['FRONT WEIGHT',vehicle.front],['DRIVETRAIN',vehicle.drivetrain],['POWER / TORQUE',vehicle.power+' / '+vehicle.torque]].map(([a,b])=><View style={styles.gridCell} key={a}>{label(a)}<Text style={styles.gridValue}>{b}</Text></View>)}</View></>)}
+  {card(<>{label('BUILD NAME')}<TextInput value={vehicle.build} onChangeText={v=>setVehicles(old=>old.map(x=>x.id===vehicle.id?{...x,build:v}:x))} placeholder="Name this configuration" placeholderTextColor={palette.muted} style={styles.input}/><Text style={styles.sub}>Upgrade selections below are editable prototype controls. They are not connected to a verified Forza catalog.</Text></>)}
+  {Object.entries(UPGRADE_GROUPS).map(([group,items])=>card(<><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{group}</Text><Text style={styles.count}>{(vehicle.upgrades[group]||[]).length} SELECTED</Text></View><View style={styles.upgradeGrid}>{items.map(item=>{const on=(vehicle.upgrades[group]||[]).includes(item);return <Pressable key={item} onPress={()=>toggleUpgrade(group,item)} style={[styles.upgrade, on&&styles.upgradeOn]}><Text style={[styles.check,on&&{color:palette.green}]}>{on?'✓':'＋'}</Text><Text style={styles.upgradeText}>{item}</Text></Pressable>})}</View></>,{marginTop:4}))}
+  {btn('CONTINUE TO TUNE →',()=>setScreen('Tune'),'primary')}
+ </>;
+ else if(screen==='Tune')body=<>
+  {title('Engineering workspace','Tune','Select the vehicle build and tuning objective before editing parameters.')}
+  {card(<>{label('ACTIVE VEHICLE / BUILD')}<View style={styles.rowBetween}><Text style={styles.cardTitle}>{vehicle.make} {vehicle.model}</Text><Text style={styles.tag}>{vehicle.pi}</Text></View><Text style={styles.sub}>{vehicle.build} · {Object.values(vehicle.upgrades).reduce((n,a)=>n+a.length,0)} upgrades selected</Text>{btn('EDIT VEHICLE BUILD',()=>setScreen('Build'),'secondary',true)}</>)}
+  {card(<>{label('GAME')}<View style={styles.wrap}>{GAMES.map(g=>pill(g.replace('Forza ','').replace(' (2023)',''),game===g,()=>{setGame(g);setDiscipline(g==='Forza Motorsport (2023)'?MOTORSPORT[0]:HORIZON[0]);}))}</View>{label('TUNE DISCIPLINE')}<View style={styles.disciplineGrid}>{disciplines.map(d=>pill(d,discipline===d,()=>setDiscipline(d)))}</View><Text style={styles.sub}>The selected objective shapes the tune. Demo controls only; engine recommendations are not connected.</Text></>)}
+  <View style={styles.rowBetween}><Text style={styles.sectionTitle}>TUNING ADJUSTMENTS</Text><Text style={styles.count}>9 CATEGORIES</Text></View>
+  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7,paddingVertical:2}}>{TABS.map(t=><Pressable key={t} onPress={()=>setTuneTab(t)} style={[styles.tuneTab,tuneTab===t&&styles.tuneTabActive]}><Text style={[styles.tuneTabText,tuneTab===t&&{color:palette.white}]}>{t.toUpperCase()}</Text></Pressable>)}</ScrollView>
+  {card(<><View style={styles.rowBetween}><View style={{gap:4}}><Text style={styles.cardTitle}>{tuneTab}</Text><Text style={styles.sub}>Manual prototype adjustment</Text></View><Text style={styles.tag}>DEMO VALUES</Text></View>{(PARAMS[tuneTab]||[]).map((p,i)=><View key={p} style={styles.paramRow}><View style={{flex:1,gap:3}}><Text style={styles.paramName}>{p}</Text><Text style={styles.paramHint}>Game-specific range pending verification</Text></View><Pressable style={styles.stepper} onPress={()=>changeValue(i,-0.5)}><Text style={styles.stepText}>−</Text></Pressable><Text style={styles.paramValue}>{(values[tuneTab]||INITIAL_VALUES[tuneTab])[i]}</Text><Pressable style={styles.stepper} onPress={()=>changeValue(i,0.5)}><Text style={styles.stepText}>＋</Text></Pressable></View>)}<Text style={styles.warning}>DEMO ONLY · These values are editable placeholders, not validated tuning recommendations.</Text></>)}
+  {btn('SAVE TUNE PROFILE',saveTune,'primary')}
+ </>;
+ else if(screen==='Compare')body=<>
+  {title('Performance workspace','Compare','Compare saved vehicle and tune records. Numerical performance analysis is not connected.')}
+  {card(<>{label('SELECT VEHICLES')}<View style={{gap:8}}>{vehicles.map(v=><Pressable key={v.id} onPress={()=>setCompareIds(old=>old.includes(v.id)?old.filter(x=>x!==v.id):[...old,v.id].slice(-2))} style={[styles.vehicleRow,compareIds.includes(v.id)&&styles.vehicleSelected]}><Text style={styles.check}>{compareIds.includes(v.id)?'✓':'○'}</Text><View style={{flex:1}}><Text style={styles.cardTitle}>{v.make} {v.model}</Text><Text style={styles.sub}>{v.game} · {v.pi}</Text></View></Pressable>)}</View></>)}
+  {(compareIds.length?vehicles.filter(v=>compareIds.includes(v.id)):vehicles.slice(0,2)).map(v=>card(<><Text style={styles.cardTitle}>{v.make} {v.model}</Text>{row('Performance index',v.pi)}{row('Weight',v.weight)}{row('Front weight',v.front)}{row('Drivetrain',v.drivetrain)}{row('Power',v.power)}{row('Torque',v.torque)}{row('Installed upgrades',String(Object.values(v.upgrades).reduce((n,a)=>n+a.length,0)))}</>))}
+  {card(<Text style={styles.warning}>PLACEHOLDER COMPARISON · No lap-time prediction, performance score, or solver-derived advantage is calculated.</Text>)}
+  {btn('COMPARE SELECTED BUILDS',()=>Alert.alert('Comparison preview','Vehicle specification cards are shown above. Performance comparison is awaiting engine integration.'),'primary')}
+ </>;
+ else if(screen==='Setups')body=<>
+  {title('Tuning library','Setups','Saved tune profiles linked to a specific vehicle and build.')}
+  {btn('+ SAVE CURRENT TUNE',()=>{if(!selectedTune){Alert.alert('No tune profile','Open Tune and save a prototype tune first.');return;}setTunes(old=>[...old]);Alert.alert('Already saved','The current tune is already in the local prototype library.');},'primary')}
+  {tunes.length===0?card(<><Text style={styles.cardTitle}>No saved tune profiles</Text><Text style={styles.sub}>Create a demo tune in Tune to populate this library.</Text>{btn('OPEN TUNE WORKSPACE',()=>setScreen('Tune'),'secondary')}</>):tunes.map(t=>{const v=vehicles.find(x=>x.id===t.vehicleId);return card(<><View style={styles.rowBetween}><Text style={styles.cardTitle}>{t.discipline}</Text><Text style={styles.tag}>DEMO</Text></View><Text style={styles.sub}>{v?v.make+' '+v.model:'Vehicle unavailable'} · {t.game}</Text><Text style={styles.sub}>Build: {v?.build||'Unknown'} · {new Date(t.updated).toLocaleDateString()}</Text><View style={styles.wrap}>{btn('LOAD INTO TUNE',()=>{setSelectedId(t.vehicleId);setGame(t.game);setDiscipline(t.discipline);setValues(t.values);setActiveTune(t);setScreen('Tune');},'secondary',true)}{btn('DELETE',()=>Alert.alert('Delete tune?','Remove this local demo profile?',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>setTunes(old=>old.filter(x=>x.id!==t.id))}]),'quiet',true)}</View></>,{marginBottom:4})})}
+ </>;
+ else body=<>
+  {title('Telemetry workspace','Lap Analysis','Session structure and analytics preview. Telemetry ingestion is not connected.')}
+  {card(<>{label('GAME')}<View style={styles.wrap}>{GAMES.map(g=>pill(g.replace('Forza ','').replace(' (2023)',''),game===g,()=>setGame(g)))}</View>{label('SESSION TYPE')}<View style={styles.wrap}>{['Circuit','Oval','Drift','Rally','Drag'].map(m=>pill(m,lapMode===m,()=>setLapMode(m)))}</View></>)}
+  {card(<><View style={styles.rowBetween}><Text style={styles.cardTitle}>SESSION OVERVIEW</Text><Text style={styles.tag}>DEMO</Text></View><View style={styles.stats}>{[['LAPS','—'],['BEST LAP','—'],['DELTA','—']].map(([a,b])=><View style={styles.stat} key={a}><Text style={styles.statValue}>{b}</Text>{label(a)}</View>)}</View><Text style={styles.sub}>Import session / telemetry file controls will be connected when the separate Lap Analytics implementation is ready.</Text>{btn('IMPORT TELEMETRY',()=>Alert.alert('Not connected','Telemetry parser and file ingestion are pending integration.'),'secondary')}{btn('CREATE DEMO SESSION',()=>Alert.alert('Demo unavailable','No synthetic lap data is generated. This control is reserved for the future session workflow.'),'quiet')}</>)}
+  {section('ANALYTICS MODULES',<>{['Lap time comparison','Sector analysis','Speed trace','Braking zones','Cornering performance','Consistency and race pace'].map(x=>card(<View style={styles.rowBetween}><Text style={styles.cardTitle}>{x}</Text><Text style={styles.tag}>COMING INTEGRATION</Text></View>))}</>)}
+ </>;
+ return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={palette.bg}/><View style={styles.topbar}><View><Text style={styles.brand}>ATLAS<Text style={{color:palette.silver}}>-D.B.P</Text></Text><Text style={styles.brandSub}>DIVISION OF BESPOKE PERFORMANCE</Text></View><View style={styles.offline}><View style={styles.greenDot}/><Text style={styles.offlineText}>OFFLINE</Text></View></View><ScrollView key={screen} style={{flex:1}} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">{!loaded?<Text style={styles.sub}>Loading local workspace…</Text>:body}</ScrollView><View style={styles.nav}>{(['Garage','Build','Tune','Compare','Setups','Laps'] as Screen[]).map((s,i)=><Pressable key={s} onPress={()=>setScreen(s)} style={styles.navItem}><View style={[styles.navIndicator,screen===s&&styles.navIndicatorActive]}/><Text style={[styles.navText,screen===s&&styles.navTextActive]}>{['GARAGE','BUILD','TUNE','COMPARE','SETUPS','LAPS'][i]}</Text></Pressable>)}</View>
+ <Modal visible={addOpen} transparent animationType="slide" onRequestClose={()=>setAddOpen(false)}><View style={styles.modalBackdrop}><View style={styles.modal}>{<><View style={styles.rowBetween}><Text style={styles.cardTitle}>Add vehicle profile</Text>{btn('CLOSE',()=>setAddOpen(false),'quiet',true)}</View><Text style={styles.sub}>Prototype entry only · no verified vehicle catalog connected.</Text>{[['YEAR','year'],['MANUFACTURER','make'],['MODEL','model'],['PERFORMANCE INDEX','pi'],['WEIGHT','weight'],['FRONT WEIGHT','front'],['POWER','power'],['TORQUE','torque']].map(([l,k])=><View key={k} style={{gap:5}}>{label(l)}<TextInput value={(draft as any)[k]} onChangeText={v=>setDraft(old=>({...old,[k]:v}))} placeholder={l} placeholderTextColor={palette.muted} style={styles.input}/></View>)}{label('DRIVETRAIN')}<View style={styles.wrap}>{(['AWD','RWD','FWD'] as Drivetrain[]).map(d=>pill(d,draft.drivetrain===d,()=>setDraft(old=>({...old,drivetrain:d})))}</View>{btn('CREATE VEHICLE',createVehicle,'primary')}</>}</View></View></Modal>
+ </SafeAreaView>;
 }
-
-const S = StyleSheet.create({
-  safe: { flex: 1 }, header: { paddingHorizontal: 18, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { fontSize: 21, fontWeight: '900', letterSpacing: 1.6 }, eyebrow: { fontSize: 8, letterSpacing: 1.3, fontWeight: '800' }, local: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  content: { padding: 17, paddingBottom: 28, gap: 12 }, title: { fontSize: 30, fontWeight: '900', letterSpacing: -0.8, marginTop: 4 }, subtitle: { fontSize: 12, lineHeight: 18, marginTop: 5 },
-  metric: { flex: 1, borderWidth: 1, borderRadius: 11, padding: 11, gap: 3 }, metricValue: { fontSize: 23, fontWeight: '900' }, card: { borderWidth: 1, borderRadius: 13, padding: 14, gap: 9 },
-  cardTitle: { fontSize: 15, fontWeight: '800' }, body: { fontSize: 12, lineHeight: 18 }, row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  button: { minHeight: 45, borderRadius: 10, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 15 }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, chip: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 8 },
-  input: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 10, fontSize: 14 }, dot: { width: 9, height: 9, borderRadius: 6 },
-  nav: { borderTopWidth: 1, flexDirection: 'row', paddingHorizontal: 3, paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 3 : 8 }, navItem: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 3 }, navMark: { width: 18, height: 3, borderRadius: 2 },
-  backdrop: { flex: 1, backgroundColor: '#000000AA', justifyContent: 'flex-end' }, modal: { borderTopLeftRadius: 21, borderTopRightRadius: 21, borderWidth: 1, padding: 19, paddingBottom: 32, gap: 11, maxHeight: '90%' }
-});
+function makeStyles(p:any){return StyleSheet.create({
+ safe:{flex:1,backgroundColor:p.bg},topbar:{paddingHorizontal:18,paddingTop:10,paddingBottom:13,borderBottomWidth:1,borderBottomColor:p.line,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},brand:{color:p.white,fontSize:22,fontWeight:'900',letterSpacing:1.8},brandSub:{color:p.muted,fontSize:8,fontWeight:'800',letterSpacing:1.4,marginTop:3},offline:{borderWidth:1,borderColor:p.line,borderRadius:20,paddingHorizontal:10,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:6},greenDot:{width:6,height:6,borderRadius:5,backgroundColor:p.green},offlineText:{color:p.muted,fontSize:8,fontWeight:'900',letterSpacing:1.2},content:{padding:16,paddingBottom:25,gap:13},label:{fontSize:9,color:p.muted,fontWeight:'900',letterSpacing:1.35},pageTitle:{fontSize:30,color:p.white,fontWeight:'900',letterSpacing:-.8},sub:{fontSize:11,color:p.muted,lineHeight:17},card:{backgroundColor:p.panel,borderWidth:1,borderColor:p.line,borderRadius:13,padding:14,gap:11},hero:{backgroundColor:p.panel2,borderWidth:1,borderColor:p.line,borderRadius:15,padding:16,flexDirection:'row',alignItems:'center',gap:12},heroName:{fontSize:23,color:p.white,fontWeight:'900',letterSpacing:-.6},heroIcon:{width:58,height:58,borderWidth:1,borderColor:'#52606D',borderRadius:13,alignItems:'center',justifyContent:'center',backgroundColor:'#202832'},heroIconText:{fontSize:30,fontWeight:'900',color:p.silver},stats:{flexDirection:'row',gap:8},stat:{flex:1,backgroundColor:p.panel,borderWidth:1,borderColor:p.line,borderRadius:10,padding:11,gap:6},statValue:{fontSize:22,color:p.white,fontWeight:'900'},sectionHeader:{flexDirection:'row',alignItems:'center',gap:9},sectionTitle:{fontSize:11,color:p.white,fontWeight:'900',letterSpacing:1},rule:{height:1,flex:1,backgroundColor:p.line},vehicleRow:{flexDirection:'row',alignItems:'center',gap:11,borderWidth:1,borderColor:p.line,borderRadius:10,padding:11,backgroundColor:p.panel},vehicleSelected:{borderColor:'#8A98A6',backgroundColor:'#1A222B'},carMark:{width:36,height:36,borderRadius:8,backgroundColor:'#222B35',alignItems:'center',justifyContent:'center'},carMarkText:{color:p.silver,fontSize:17,fontWeight:'900'},cardTitle:{fontSize:14,color:p.white,fontWeight:'800'},chevron:{fontSize:10,color:p.silver,fontWeight:'900'},button:{minHeight:43,paddingHorizontal:14,borderRadius:9,alignItems:'center',justifyContent:'center'},primary:{backgroundColor:p.silver},secondary:{backgroundColor:p.panel2,borderWidth:1,borderColor:p.line},quiet:{backgroundColor:'transparent'},buttonText:{fontSize:11,color:p.white,fontWeight:'900',letterSpacing:.8},wrap:{flexDirection:'row',flexWrap:'wrap',gap:7},pill:{borderWidth:1,borderColor:p.line,borderRadius:8,paddingHorizontal:10,paddingVertical:8,backgroundColor:p.bg},pillActive:{backgroundColor:'#26313C',borderColor:'#8796A5'},pillText:{fontSize:10,color:p.muted,fontWeight:'800'},dataRow:{flexDirection:'row',justifyContent:'space-between',paddingVertical:7,borderBottomWidth:1,borderBottomColor:p.line},dataLabel:{fontSize:11,color:p.muted},dataValue:{fontSize:11,color:p.white,fontWeight:'800'},grid2:{flexDirection:'row',flexWrap:'wrap',gap:8},gridCell:{width:'48%',backgroundColor:p.bg,borderRadius:8,padding:9,gap:5},gridValue:{fontSize:12,color:p.white,fontWeight:'800'},input:{backgroundColor:p.bg,borderWidth:1,borderColor:p.line,borderRadius:8,color:p.white,paddingHorizontal:11,paddingVertical:10,fontSize:13},count:{fontSize:9,color:p.muted,fontWeight:'900',letterSpacing:1},upgradeGrid:{flexDirection:'row',flexWrap:'wrap',gap:7},upgrade:{width:'48%',minHeight:43,borderWidth:1,borderColor:p.line,borderRadius:8,padding:9,flexDirection:'row',alignItems:'center',gap:7,backgroundColor:p.bg},upgradeOn:{borderColor:'#4B876C',backgroundColor:'#14241D'},upgradeText:{fontSize:10,color:p.white,flex:1,fontWeight:'700'},check:{fontSize:13,color:p.muted,fontWeight:'900'},disciplineGrid:{flexDirection:'row',flexWrap:'wrap',gap:7},rowBetween:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},tag:{fontSize:8,color:p.orange,borderWidth:1,borderColor:'#755B3D',borderRadius:5,paddingHorizontal:7,paddingVertical:5,fontWeight:'900',letterSpacing:.7},tuneTab:{paddingHorizontal:12,paddingVertical:10,borderRadius:8,borderWidth:1,borderColor:p.line,backgroundColor:p.panel},tuneTabActive:{backgroundColor:'#27323D',borderColor:'#8493A1'},tuneTabText:{fontSize:9,color:p.muted,fontWeight:'900',letterSpacing:.6},paramRow:{flexDirection:'row',alignItems:'center',gap:7,paddingVertical:9,borderBottomWidth:1,borderBottomColor:p.line},paramName:{fontSize:12,color:p.white,fontWeight:'700'},paramHint:{fontSize:9,color:p.muted},stepper:{width:32,height:32,borderRadius:7,backgroundColor:p.panel2,borderWidth:1,borderColor:p.line,alignItems:'center',justifyContent:'center'},stepText:{fontSize:17,color:p.silver,fontWeight:'800'},paramValue:{minWidth:48,textAlign:'center',fontSize:13,color:p.white,fontWeight:'900'},warning:{fontSize:10,color:p.orange,lineHeight:16,backgroundColor:'#2A2118',padding:10,borderRadius:8},nav:{flexDirection:'row',borderTopWidth:1,borderTopColor:p.line,backgroundColor:p.panel,paddingTop:7,paddingBottom:Platform.OS==='ios'?4:8},navItem:{flex:1,alignItems:'center',gap:6,paddingVertical:3},navIndicator:{width:18,height:3,borderRadius:2,backgroundColor:'transparent'},navIndicatorActive:{backgroundColor:p.silver},navText:{fontSize:8,color:p.muted,fontWeight:'800',letterSpacing:.5},navTextActive:{color:p.white},modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'#000000BB'},modal:{backgroundColor:p.panel,borderTopLeftRadius:20,borderTopRightRadius:20,borderWidth:1,borderColor:p.line,padding:18,paddingBottom:28,gap:10,maxHeight:'92%'}
+});}
