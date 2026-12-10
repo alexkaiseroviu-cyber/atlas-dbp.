@@ -57,14 +57,14 @@ jobs:
 
       - name: Build Android project for CodeQL
         if: matrix.language == 'java-kotlin'
-        working-directory: android
+        working-directory: legacy-native/android
         run: gradle assembleDebug
 
       - name: Build iOS project for CodeQL
         if: matrix.language == 'swift'
         run: |
           xcodebuild \
-            -project ios/ATLASDBP.xcodeproj \
+            -project legacy-native/ios/ATLASDBP.xcodeproj \
             -scheme ATLASDBP \
             -sdk iphonesimulator \
             -configuration Debug \
