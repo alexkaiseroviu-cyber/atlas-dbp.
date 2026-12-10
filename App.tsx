@@ -405,7 +405,7 @@ export default function App() {
         <DemoNotice>DEMO ONLY · Values are editable placeholders. They are not solver output, verified Forza slider ranges, or tuning recommendations.</DemoNotice>
       </Card>
       <Card><Label>PROFILE ACTIONS</Label><Button title="SAVE TUNE PROFILE" variant="primary" onPress={saveTune} />
-        <Button title="VIEW SAVED PROFILES (" + savedForBuild.length + ')' onPress={() => setScreen('Setups')} />
+        <Button title={'VIEW SAVED PROFILES (' + savedForBuild.length + ')'} onPress={() => setScreen('Setups')} />
         {stale ? <DemoNotice>BUILD CHANGED · At least one saved tune was created against a different upgrade configuration.</DemoNotice> : null}
       </Card>
     </>;
