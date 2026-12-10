@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "export:android": "expo export --platform android",
     "export:ios": "expo export --platform ios",
-    "test:units": "node --experimental-strip-types --test src/units.test.ts"
+    "test:units": "node --experimental-strip-types src/units.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
