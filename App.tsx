@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { toEngineVehicleInput, unitLabels, type EngineVehicleInput, type Drivetrain } from './src/units';
 
 type Tab = 'Garage' | 'Tune' | 'Compare' | 'Setups' | 'Lap Analysis' | 'Settings';
-type Vehicle = { id: string; game: string; year: string; make: string; model: string };
+type Vehicle = { id: string; game: string; year: string; make: string; model: string; physical?: EngineVehicleInput };
 type Setup = { id: string; vehicleId: string; name: string; notes: string; updatedAt: number };
 type Prefs = { units: 'Metric' | 'Imperial'; precision: number; haptics: boolean; appearance: 'Dark' | 'Light' | 'System' };
 const TABS: Tab[] = ['Garage', 'Tune', 'Compare', 'Setups', 'Lap Analysis', 'Settings'];
@@ -21,6 +22,15 @@ export default function App() {
   const [year, setYear] = useState('');
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
+  const [mass, setMass] = useState('');
+  const [frontWeightPercent, setFrontWeightPercent] = useState('');
+  const [wheelbase, setWheelbase] = useState('');
+  const [track, setTrack] = useState('');
+  const [tireDiameter, setTireDiameter] = useState('');
+  const [power, setPower] = useState('');
+  const [torque, setTorque] = useState('');
+  const [drivetrain, setDrivetrain] = useState<Drivetrain>('AWD');
+  const [adjustableAero, setAdjustableAero] = useState(false);
   const [vehicleId, setVehicleId] = useState('');
   const [setupName, setSetupName] = useState('');
   const [notes, setNotes] = useState('');
@@ -50,8 +60,29 @@ export default function App() {
   const findVehicle = (id: string) => vehicles.find(v => v.id === id);
   const addVehicle = () => {
     if (!make.trim() || !model.trim()) { Alert.alert('Vehicle details required', 'Enter a manufacturer and model.'); return; }
-    const v: Vehicle = { id: String(Date.now()), game, year: year.trim(), make: make.trim(), model: model.trim() };
-    setVehicles(old => [...old, v]); setVehicleId(v.id); setMake(''); setModel(''); setYear(''); setModal(null); feedback();
+    const physicalValues = [mass, frontWeightPercent, wheelbase, track, tireDiameter, power, torque];
+    const hasPhysicalInput = physicalValues.some(value => value.trim().length > 0);
+    let physical: EngineVehicleInput | undefined;
+    if (hasPhysicalInput) {
+      if (physicalValues.some(value => value.trim().length === 0)) {
+        Alert.alert('Incomplete physical specifications', 'Enter all seven numeric physical values, or leave all of them blank.');
+        return;
+      }
+      try {
+        physical = toEngineVehicleInput({
+          mass: Number(mass), frontWeightPercent: Number(frontWeightPercent),
+          wheelbase: Number(wheelbase), track: Number(track), tireDiameter: Number(tireDiameter),
+          drivetrain, adjustableAero, power: Number(power), torque: Number(torque),
+        }, prefs.units);
+      } catch (error) {
+        Alert.alert('Physical specifications rejected', error instanceof Error ? error.message : 'Check the entered values.');
+        return;
+      }
+    }
+    const v: Vehicle = { id: String(Date.now()), game, year: year.trim(), make: make.trim(), model: model.trim(), physical };
+    setVehicles(old => [...old, v]); setVehicleId(v.id); setMake(''); setModel(''); setYear('');
+    setMass(''); setFrontWeightPercent(''); setWheelbase(''); setTrack(''); setTireDiameter(''); setPower(''); setTorque('');
+    setDrivetrain('AWD'); setAdjustableAero(false); setModal(null); feedback();
   };
   const addSetup = () => {
     if (!selectedVehicle) { Alert.alert('Select a vehicle', 'Add a vehicle in Garage first.'); return; }
@@ -66,7 +97,7 @@ export default function App() {
   const card = (content: React.ReactNode, key?: string) => <View key={key} style={[S.card, { backgroundColor: C.panel, borderColor: C.line }]}>{content}</View>;
   const button = (label: string, fn: () => void, secondary = false) => <Pressable onPress={() => { feedback(); fn(); }} style={[S.button, { backgroundColor: secondary ? C.raised : C.accent }]}><Text style={{ color: secondary ? C.text : (dark ? '#08090B' : '#FFFFFF'), fontWeight: '900', letterSpacing: 0.5 }}>{label}</Text></Pressable>;
   const chip = (label: string, active: boolean, fn: () => void) => <Pressable onPress={() => { feedback(); fn(); }} style={[S.chip, { borderColor: active ? C.accent : C.line, backgroundColor: active ? C.raised : 'transparent' }]}><Text style={{ color: C.text, fontSize: 11, fontWeight: active ? '800' : '500' }}>{label}</Text></Pressable>;
-  const field = (label: string, value: string, onChange: (v: string) => void, placeholder: string) => <View style={{ gap: 6, marginTop: 10 }}><Text style={[S.eyebrow, { color: C.muted }]}>{label}</Text><TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.muted} style={[S.input, { color: C.text, backgroundColor: C.raised, borderColor: C.line }]} /></View>;
+  const field = (label: string, value: string, onChange: (v: string) => void, placeholder: string, numeric = false) => <View style={{ gap: 6, marginTop: 10 }}><Text style={[S.eyebrow, { color: C.muted }]}>{label}</Text><TextInput value={value} onChangeText={onChange} keyboardType={numeric ? 'decimal-pad' : 'default'} placeholder={placeholder} placeholderTextColor={C.muted} style={[S.input, { color: C.text, backgroundColor: C.raised, borderColor: C.line }]} /></View>;
   const metric = (label: string, value: string) => <View style={[S.metric, { backgroundColor: C.panel, borderColor: C.line }]}><Text style={[S.metricValue, { color: C.text }]}>{value}</Text><Text style={[S.eyebrow, { color: C.muted }]}>{label}</Text></View>;
 
   let body: React.ReactNode;
@@ -78,6 +109,7 @@ export default function App() {
     {vehicles.length === 0 ? card(<><Text style={[S.cardTitle, { color: C.text }]}>No vehicles yet</Text><Text style={[S.body, { color: C.muted }]}>Add a vehicle profile to organize tuning work. Vehicle details are user-entered; no verified catalog is connected.</Text></>) : vehicles.map(v => card(<>
       <View style={S.row}><View style={{ flex: 1 }}><Text style={[S.eyebrow, { color: C.muted }]}>{v.game.toUpperCase()} {v.year ? '· ' + v.year : ''}</Text><Text style={[S.cardTitle, { color: C.text }]}>{v.make} {v.model}</Text></View><Pressable onPress={() => removeVehicle(v.id)}><Text style={{ color: C.red, fontWeight: '800' }}>REMOVE</Text></Pressable></View>
       {chip(selectedVehicle === v.id ? 'SELECTED' : 'SELECT VEHICLE', selectedVehicle === v.id, () => setVehicleId(v.id))}
+      {v.physical ? <Text style={[S.body, { color: C.muted }]}>PHYSICAL INPUTS SAVED · SI ENGINE UNITS · {v.physical.drivetrain === 0 ? 'FWD' : v.physical.drivetrain === 1 ? 'RWD' : 'AWD'}</Text> : <Text style={[S.body, { color: C.muted }]}>Physical specifications not entered.</Text>}
     </>, v.id))}
   </>;
   else if (tab === 'Setups') body = <>
@@ -123,6 +155,19 @@ export default function App() {
         {modal === 'vehicle' ? <>
           <Text style={[S.eyebrow, { color: C.muted }]}>GAME</Text><View style={S.chips}>{['Forza Horizon 5', 'Forza Horizon 6', 'Forza Motorsport (2023)'].map(g => chip(g.replace('Forza ', '').replace(' (2023)', ''), game === g, () => setGame(g)))}</View>
           {field('YEAR (OPTIONAL)', year, setYear, 'e.g. 2022')}{field('MANUFACTURER', make, setMake, 'e.g. Porsche')}{field('MODEL', model, setModel, 'e.g. 911 GT3')}
+          <View style={{ gap: 5, marginTop: 12 }}><Text style={[S.eyebrow, { color: C.muted }]}>PHYSICAL SPECIFICATIONS · OPTIONAL</Text><Text style={[S.body, { color: C.muted }]}>User-entered vehicle measurements. Complete every numeric field or leave this section blank. Values are converted to SI before engine integration.</Text></View>
+          {(() => { const u = unitLabels(prefs.units); return <>
+            {field('MASS (' + u.mass + ')', mass, setMass, 'e.g. ' + (prefs.units === 'Metric' ? '1500' : '3307'), true)}
+            {field('FRONT WEIGHT (%)', frontWeightPercent, setFrontWeightPercent, 'e.g. 55', true)}
+            {field('WHEELBASE (' + u.length + ')', wheelbase, setWheelbase, 'e.g. ' + (prefs.units === 'Metric' ? '2.7' : '106.3'), true)}
+            {field('TRACK WIDTH (' + u.length + ')', track, setTrack, 'e.g. ' + (prefs.units === 'Metric' ? '1.6' : '63'), true)}
+            {field('TIRE DIAMETER (' + u.length + ')', tireDiameter, setTireDiameter, 'e.g. ' + (prefs.units === 'Metric' ? '0.68' : '26.8'), true)}
+            {field('POWER (' + u.power + ')', power, setPower, 'e.g. ' + (prefs.units === 'Metric' ? '400' : '536'), true)}
+            {field('TORQUE (' + u.torque + ')', torque, setTorque, 'e.g. ' + (prefs.units === 'Metric' ? '600' : '443'), true)}
+          </>; })()}
+          <Text style={[S.eyebrow, { color: C.muted, marginTop: 8 }]}>DRIVETRAIN</Text>
+          <View style={S.chips}>{(['FWD', 'RWD', 'AWD'] as const).map(value => chip(value, drivetrain === value, () => setDrivetrain(value)))}</View>
+          <View style={S.row}><Text style={[S.body, { color: C.text }]}>Adjustable aero</Text>{chip(adjustableAero ? 'YES' : 'NO', adjustableAero, () => setAdjustableAero(value => !value))}</View>
           {button('SAVE VEHICLE', addVehicle)}
         </> : <>
           <Text style={[S.eyebrow, { color: C.muted }]}>VEHICLE</Text><View style={S.chips}>{vehicles.map(v => chip(v.make + ' ' + v.model, selectedVehicle === v.id, () => setVehicleId(v.id)))}</View>
