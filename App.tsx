@@ -524,7 +524,7 @@ export default function App() {
     { key: 'More', label: 'MORE', glyph: '···' }
   ];
   return <SafeAreaView style={styles.safe}>
-    <StatusBar barStyle="light-content" backgroundColor={palette.bg} />
+    <StatusBar barStyle="light-content" />
     <View style={styles.topBar}><View style={styles.brandBlock}><AppText style={styles.brand}>ATLAS <AppText style={styles.brandAccent}>-D.B.P</AppText></AppText>
       <AppText style={styles.brandSub}>DIVISION OF BESPOKE PERFORMANCE</AppText></View>
       <View style={styles.statusPill}><View style={styles.statusDot} /><AppText style={styles.statusText}>OFFLINE</AppText></View>
