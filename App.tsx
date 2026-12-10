@@ -127,8 +127,9 @@ function Card({ children, style }: { children: React.ReactNode; style?: any }) {
 function Button({ title, onPress, variant = 'secondary', compact = false, disabled = false }: {
   title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'quiet' | 'danger'; compact?: boolean; disabled?: boolean;
 }) {
+  const variantStyle = variant === 'primary' ? styles.button_primary : variant === 'danger' ? styles.button_danger : variant === 'quiet' ? styles.button_quiet : styles.button_secondary;
   return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, styles['button_' + variant], compact && styles.buttonCompact,
+    style={({ pressed }) => [styles.button, variantStyle, compact && styles.buttonCompact,
       disabled && styles.buttonDisabled, pressed && !disabled && styles.buttonPressed]}>
     <AppText style={[styles.buttonText, variant === 'primary' && styles.buttonTextPrimary, compact && styles.buttonTextCompact]}>{title}</AppText>
   </Pressable>;
@@ -295,7 +296,7 @@ export default function App() {
     if (!target) { Alert.alert('Vehicle unavailable', 'The vehicle linked to this tune no longer exists.'); return; }
     const targetBuild = target.builds.find(b => b.id === tune.buildId);
     setSelectedVehicleId(target.id);
-    if (targetBuild) updateVehicle({ activeBuildId: targetBuild.id });
+    if (targetBuild) setVehicles(old => old.map(v => v.id === target.id ? { ...v, activeBuildId: targetBuild.id } : v));
     setValues(Object.fromEntries(Object.entries(tune.values).map(([k, v]) => [k, [...v]])));
     setDiscipline(tune.discipline);
     setScreen('Tune');
@@ -524,7 +525,7 @@ export default function App() {
   ];
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="light-content" backgroundColor={palette.bg} />
-    <View style={styles.topBar}><View style={styles.brandBlock}><AppText style={styles.brand}>ATLAS<span> </span><AppText style={styles.brandAccent}>-D.B.P</AppText></AppText>
+    <View style={styles.topBar}><View style={styles.brandBlock}><AppText style={styles.brand}>ATLAS <AppText style={styles.brandAccent}>-D.B.P</AppText></AppText>
       <AppText style={styles.brandSub}>DIVISION OF BESPOKE PERFORMANCE</AppText></View>
       <View style={styles.statusPill}><View style={styles.statusDot} /><AppText style={styles.statusText}>OFFLINE</AppText></View>
     </View>
