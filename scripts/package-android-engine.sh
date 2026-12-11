@@ -24,7 +24,12 @@ with zipfile.ZipFile(path) as z:
     names = set(z.namelist())
     if wanted not in names:
         raise SystemExit(f'Missing {wanted} from {path}')
-    if any(name.startswith('jni/') and not name.endswith('/') and name != wanted for name in names):
-        raise SystemExit('Unexpected native ABI slice present in AAR')
+    unexpected = sorted(
+        name for name in names
+        if name.startswith('jni/') and not name.endswith('/')
+        and len(name.split('/')) >= 3 and name.split('/')[1] != abi
+    )
+    if unexpected:
+        raise SystemExit(f'Unexpected native ABI slice(s) for requested {abi}: {unexpected}')
 print(f'Validated {wanted} in {path}')
 PY
