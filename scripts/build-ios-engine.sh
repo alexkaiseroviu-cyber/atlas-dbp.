@@ -9,6 +9,18 @@ command -v cmake >/dev/null || { echo 'cmake is required' >&2; exit 2; }
 command -v xcodebuild >/dev/null || { echo 'xcodebuild is required; iOS artifacts must be built on macOS with Xcode' >&2; exit 2; }
 command -v xcrun >/dev/null || { echo 'xcrun is required' >&2; exit 2; }
 
+mkdir -p "$OUT"
+HOST_TOOLS="$OUT/host-tools"
+HOST_CATALOG_COMPILER="$HOST_TOOLS/bin/atlas_catalog_compiler"
+cmake -S "$ENGINE" -B "$HOST_TOOLS" -G 'Unix Makefiles' \
+  -DATLAS_HOST_TOOLS_ONLY=ON \
+  -DATLAS_BUILD_TESTS=OFF -DATLAS_BUILD_BENCHMARKS=OFF -DATLAS_STRICT_WARNINGS=ON \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$HOST_TOOLS/bin" \
+  -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$HOST_TOOLS/bin"
+cmake --build "$HOST_TOOLS" --config Release --target atlas_catalog_compiler
+[[ -x "$HOST_CATALOG_COMPILER" ]] || { echo 'Host catalog compiler was not produced' >&2; exit 1; }
+
 build_slice() {
   local name="$1" sdk="$2" archs="$3"
   cmake -S "$ENGINE" -B "$OUT/$name" -G Xcode \
@@ -17,13 +29,13 @@ build_slice() {
     -DCMAKE_OSX_ARCHITECTURES="$archs" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
     -DCMAKE_BUILD_TYPE=Release \
+    -DATLAS_CATALOG_COMPILER="$HOST_CATALOG_COMPILER" \
     -DATLAS_BUILD_TESTS=OFF -DATLAS_BUILD_BENCHMARKS=OFF -DATLAS_STRICT_WARNINGS=ON
   cmake --build "$OUT/$name" --config Release --target atlas_engine
   find "$OUT/$name" -type f -name 'libatlas_engine.a' -print -quit > "$OUT/$name/library-path.txt"
   [[ -s "$OUT/$name/library-path.txt" ]] || { echo "CMake did not produce libatlas_engine.a for $name" >&2; exit 1; }
 }
 
-mkdir -p "$OUT"
 build_slice device iphoneos arm64
 build_slice simulator iphonesimulator 'arm64;x86_64'
 DEVICE_LIB="$(cat "$OUT/device/library-path.txt")"
