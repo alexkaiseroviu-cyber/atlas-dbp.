@@ -6,9 +6,11 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
 import { toEngineVehicleInput, unitLabels } from './src/units';
+import { restoreWorkspace, saveWorkspace, STORE_KEY, LEGACY_KEY } from './src/persistence';
+import { validateTuningRequest, type Game as DomainGame } from './src/domain';
 
 type Game = 'Forza Horizon 5' | 'Forza Horizon 6' | 'Forza Motorsport (2023)';
-type Drivetrain = 'AWD' | 'RWD' | 'FWD';
+type Drivetrain = 'AWD' | 'RWD' | 'FWD' | 'Unknown';
 type Screen = 'Garage' | 'Build' | 'Tune' | 'Compare' | 'Setups' | 'Laps' | 'Settings' | 'More';
 type BuildProfile = { id: string; name: string; upgrades: Record<string, string[]>; updatedAt: number };
 type Vehicle = {
@@ -27,8 +29,7 @@ type DraftVehicle = {
   power: string; torque: string; wheelbase: string; track: string; tireDiameter: string; drivetrain: Drivetrain;
   adjustableAero: boolean | null;
 };
-const STORE_KEY = 'atlas.preview.v2';
-const LEGACY_KEY = 'atlas.mockup.v1';
+
 const GAMES: Game[] = ['Forza Horizon 5', 'Forza Horizon 6', 'Forza Motorsport (2023)'];
 const HORIZON_DISCIPLINES = [
   'Circuit / Road Course', 'Street / Road Sport', 'Hillclimb / Touge', 'Oval / Speedway',
@@ -60,21 +61,10 @@ const PARAMS: Record<string, string[]> = {
   Brake: ['Balance', 'Pressure'],
   Differential: ['Front acceleration', 'Front deceleration', 'Rear acceleration', 'Rear deceleration']
 };
-const INITIAL_VALUES: Record<string, number[]> = {
-  Tires: [27.0, 27.5], Gearing: [3.40, 2.20, 1.60, 1.25, 1.00, 0.82, 0.68],
-  Alignment: [-1.5, -1.2, 0.0, 0.0, 6.0], 'Antiroll Bars': [24.0, 20.0],
-  Springs: [550, 480, 12.0, 12.5], Damping: [8.0, 7.5, 5.0, 4.8],
-  Aero: [150, 220], Brake: [52, 100], Differential: [35, 20, 60, 40]
-};
-const DEMO_UPGRADES: Record<string, string[]> = {
-  'ENGINE & POWER': ['Air filter', 'Exhaust'],
-  'PLATFORM & HANDLING': ['Brakes', 'Springs and dampers'],
-  DRIVETRAIN: ['Transmission', 'Differential'],
-  'TIRES & RIMS': ['Tire compound', 'Rear tire width'],
-  'AERO & APPEARANCE': ['Rear wing']
-};
+const INITIAL_VALUES: Record<string, number[]> = {};
+const DEMO_UPGRADES: Record<string, string[]> = {};
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const cloneValues = () => Object.fromEntries(Object.entries(INITIAL_VALUES).map(([k, v]) => [k, [...v]]));
+const cloneValues = () => ({} as Record<string, number[]>);
 function parsePhysicalNumber(value: string, field: string): number {
   const normalized = value.trim().replace(/,/g, '');
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) throw new Error(`${field} must be a number without a unit suffix; use the displayed unit.`);
@@ -82,19 +72,15 @@ function parsePhysicalNumber(value: string, field: string): number {
   if (!Number.isFinite(numeric)) throw new Error(`${field} must be finite.`);
   return numeric;
 }
-const ENGINE_GAME: Record<Game, EngineGameId> = {
+const ENGINE_GAME: Partial<Record<Game, EngineGameId>> = {
   'Forza Horizon 5': 0, 'Forza Horizon 6': 1, 'Forza Motorsport (2023)': 2
 };
-const DEFAULT_BUILD: BuildProfile = { id: 'build-road', name: 'Road course baseline', upgrades: DEMO_UPGRADES, updatedAt: Date.now() };
-const DEFAULT_VEHICLE: Vehicle = {
-  id: 'demo-911', game: 'Forza Horizon 5', year: '2021', make: 'Porsche', model: '911 GT3',
-  pi: 'S1 900', className: 'S1', weight: '1,435 kg', front: '39%', drivetrain: 'RWD',
-  power: '502 kW', torque: '470 N·m', wheelbase: '2.46 m', track: '1.60 m',
-  tireDiameter: '0.68 m', builds: [DEFAULT_BUILD], activeBuildId: DEFAULT_BUILD.id
-};
+const EMPTY_BUILD: BuildProfile = { id: 'unconfigured', name: 'Unconfigured', upgrades: {}, updatedAt: 0 };
+const EMPTY_VEHICLE: Vehicle = { id: 'empty', game: 'Forza Horizon 5', year: '', make: '', model: '', pi: '', className: '—', weight: '', front: '', drivetrain: 'Unknown', power: '', torque: '', wheelbase: '', track: '', tireDiameter: '', builds: [EMPTY_BUILD], activeBuildId: EMPTY_BUILD.id };
+
 const EMPTY_DRAFT: DraftVehicle = {
-  game: 'Forza Horizon 5', year: '2024', make: '', model: '', pi: 'A 800', weight: '',
-  front: '', power: '', torque: '', wheelbase: '', track: '', tireDiameter: '', drivetrain: 'AWD', adjustableAero: null
+  game: 'Forza Horizon 5', year: '', make: '', model: '', pi: '', weight: '',
+  front: '', power: '', torque: '', wheelbase: '', track: '', tireDiameter: '', drivetrain: 'Unknown', adjustableAero: null
 };
 const palette = {
   bg: '#080A0D', panel: '#11161C', panel2: '#171F27', raised: '#202A34',
@@ -104,13 +90,13 @@ const palette = {
 const styles = makeStyles();
 
 function activeBuild(vehicle: Vehicle): BuildProfile {
-  return vehicle.builds.find(b => b.id === vehicle.activeBuildId) || vehicle.builds[0] || DEFAULT_BUILD;
+  return vehicle.builds.find(b => b.id === vehicle.activeBuildId) || vehicle.builds[0] || EMPTY_BUILD;
 }
 function buildSignature(build: BuildProfile): string {
   return Object.keys(build.upgrades).sort().map(k => k + ':' + [...(build.upgrades[k] || [])].sort().join(',')).join('|');
 }
 function migrateVehicles(input: any[]): Vehicle[] {
-  if (!Array.isArray(input) || input.length === 0) return [DEFAULT_VEHICLE];
+  if (!Array.isArray(input)) return [];
   return input.map((raw: any, index: number) => {
     if (Array.isArray(raw.builds) && raw.builds.length) return raw as Vehicle;
     const build: BuildProfile = {
@@ -120,12 +106,12 @@ function migrateVehicles(input: any[]): Vehicle[] {
     return {
       id: String(raw.id || 'imported-' + index), game: GAMES.includes(raw.game) ? raw.game : 'Forza Horizon 5',
       year: String(raw.year || ''), make: String(raw.make || 'Unknown'), model: String(raw.model || 'Vehicle'),
-      pi: String(raw.pi || 'Unrated'), className: String(raw.className || String(raw.pi || '').split(' ')[0] || '—'),
-      weight: String(raw.weight || '—'), front: String(raw.front || '—'),
-      drivetrain: ['AWD', 'RWD', 'FWD'].includes(raw.drivetrain) ? raw.drivetrain : 'AWD',
-      power: String(raw.power || '—'), torque: String(raw.torque || '—'),
-      wheelbase: String(raw.wheelbase || '—'), track: String(raw.track || '—'),
-      tireDiameter: String(raw.tireDiameter || '—'), builds: [build], activeBuildId: build.id
+      pi: String(raw.pi || ''), className: String(raw.className || String(raw.pi || '').split(' ')[0] || '—'),
+      weight: String(raw.weight || ''), front: String(raw.front || ''),
+      drivetrain: ['AWD', 'RWD', 'FWD'].includes(raw.drivetrain) ? raw.drivetrain : 'Unknown',
+      power: String(raw.power || ''), torque: String(raw.torque || ''),
+      wheelbase: String(raw.wheelbase || ''), track: String(raw.track || ''),
+      tireDiameter: String(raw.tireDiameter || ''), builds: [build], activeBuildId: build.id
     } as Vehicle;
   });
 }
@@ -174,8 +160,8 @@ function DemoNotice({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('Garage');
-  const [vehicles, setVehicles] = useState<Vehicle[]>([DEFAULT_VEHICLE]);
-  const [selectedVehicleId, setSelectedVehicleId] = useState(DEFAULT_VEHICLE.id);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [tunes, setTunes] = useState<Tune[]>([]);
   const [values, setValues] = useState<Record<string, number[]>>(cloneValues);
   const [tuneTab, setTuneTab] = useState('Tires');
@@ -190,37 +176,34 @@ export default function App() {
   const [engineSolution, setEngineSolution] = useState<EngineSolution | null>(null);
   const [engineBusy, setEngineBusy] = useState(false);
 
+  const [recoveryMessage, setRecoveryMessage] = useState('');
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        let raw = await AsyncStorage.getItem(STORE_KEY);
-        if (!raw) raw = await AsyncStorage.getItem(LEGACY_KEY);
-        if (!raw) return;
-        const data = JSON.parse(raw);
+        const restored = await restoreWorkspace(AsyncStorage);
         if (!alive) return;
-        if (Array.isArray(data.vehicles)) setVehicles(migrateVehicles(data.vehicles));
-        if (Array.isArray(data.tunes)) setTunes(data.tunes);
-        if (data.preferences || data.prefs) setPreferences(p => ({ ...p, ...(data.preferences || data.prefs) }));
-        if (data.selectedVehicleId || data.selectedId) setSelectedVehicleId(data.selectedVehicleId || data.selectedId);
-      } catch {
-        Alert.alert('Local workspace', 'Saved preview data could not be restored. A fresh demo workspace is ready.');
-      } finally {
-        if (alive) setLoaded(true);
-      }
+        const data = restored.workspace;
+        setVehicles(migrateVehicles(data.vehicles));
+        setTunes(Array.isArray(data.tunes) ? data.tunes as Tune[] : []);
+        setPreferences(p => ({ ...p, ...(data.preferences as Partial<Preferences>) }));
+        setSelectedVehicleId(data.selectedVehicleId || '');
+        if (restored.status === 'migrated') setRecoveryMessage('Saved local records were migrated to storage version 3. Original legacy records remain available.');
+        if (data.recovery.length) setRecoveryMessage(data.recovery.join(' '));
+      } catch (error) {
+        setRecoveryMessage(`Local workspace could not be read: ${error instanceof Error ? error.message : 'storage error'}. No demo records were inserted.`);
+      } finally { if (alive) setLoaded(true); }
     })();
     return () => { alive = false; };
   }, []);
-
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(STORE_KEY, JSON.stringify({
-      vehicles, tunes, preferences, selectedVehicleId
-    })).catch(() => Alert.alert('Storage warning', 'The preview could not save the latest local changes.'));
+    saveWorkspace(AsyncStorage, { version: 3, vehicles, tunes, preferences, selectedVehicleId: selectedVehicleId || null, recovery: [] })
+      .catch(error => Alert.alert('Storage warning', `The latest local changes could not be saved: ${error instanceof Error ? error.message : 'unknown storage error'}`));
   }, [loaded, vehicles, tunes, preferences, selectedVehicleId]);
 
-  const vehicle = vehicles.find(v => v.id === selectedVehicleId) || vehicles[0] || DEFAULT_VEHICLE;
-  const build = activeBuild(vehicle);
+  const vehicle = vehicles.find(v => v.id === selectedVehicleId) || vehicles[0] || EMPTY_VEHICLE;
+  const build = vehicles.length ? activeBuild(vehicle) : EMPTY_BUILD;
   const buildCount = vehicle.builds.length;
   const selectedUpgrades = Object.values(build.upgrades).reduce((n, list) => n + list.length, 0);
   const disciplines = vehicle.game === 'Forza Motorsport (2023)' ? MOTORSPORT_DISCIPLINES : HORIZON_DISCIPLINES;
@@ -229,7 +212,9 @@ export default function App() {
     let active = true;
     setEngineCapabilities(null);
     setEngineSolution(null);
-    getEngineCapabilities(ENGINE_GAME[vehicle.game]).then(result => { if (active) setEngineCapabilities(result); });
+    const gameId = ENGINE_GAME[vehicle.game];
+    if (gameId === undefined) { setEngineCapabilities({ available: false, error: 'No engine mapping exists for this game.' }); return () => { active = false; }; }
+    getEngineCapabilities(gameId).then(result => { if (active) setEngineCapabilities(result); });
     return () => { active = false; };
   }, [vehicle.id, vehicle.game]);
   const stylesByScreen = useMemo(() => ({
@@ -254,24 +239,22 @@ export default function App() {
     updateBuild({ upgrades: { ...build.upgrades, [group]: next } });
   };
   const showPending = (feature: string) => Alert.alert(feature, 'This is an interactive preview control. The required product data or feature is not implemented in this prototype.');
-  const changeTuneValue = (index: number, delta: number) => {
-    setValues(old => ({
-      ...old,
-      [tuneTab]: (old[tuneTab] || INITIAL_VALUES[tuneTab]).map((value, i) =>
-        i === index ? Math.round((value + delta) * 100) / 100 : value)
-    }));
-  };
+  const changeTuneValue = (_index: number, _delta: number) => { Alert.alert('Slider units unverified', 'Forza slider ranges and units are not verified; manual numeric tuning is disabled.'); };
   const runEngineComposition = async () => {
-    if (vehicle.id === DEFAULT_VEHICLE.id || vehicle.physicalInputSource !== 'user-entered') {
+    if (!vehicles.some(v => v.id === vehicle.id) || vehicle.physicalInputSource !== 'user-entered') {
       Alert.alert('Physical inputs required', 'The illustrative sample and imported profiles are blocked. Add a vehicle profile and enter its physical values yourself.');
+      return;
+    }
+    if (vehicle.drivetrain === 'Unknown') {
+      Alert.alert('Drivetrain required', 'Select a verified or user-entered drivetrain before submitting a tuning request.');
       return;
     }
     if (vehicle.adjustableAero === null || vehicle.adjustableAero === undefined) {
       Alert.alert('Aero status required', 'Choose whether this exact build has adjustable aero. The app will not infer it from the part checklist.');
       return;
     }
-    if (!engineCapabilities?.available || !engineCapabilities.features?.grip_street_tune) {
-      Alert.alert('Engine unavailable', engineCapabilities?.error || 'The native engine does not report Grip-Street support for this game.');
+    if (!engineCapabilities?.available || !engineCapabilities.features?.grip_street_tune || !engineCapabilities.rangesVerified || engineCapabilities.catalogEvidence !== 2) {
+      Alert.alert('Engine unavailable', engineCapabilities?.error || 'Production catalog and tuning-range evidence are not verified. Fixture-only engine output is blocked.');
       return;
     }
     try {
@@ -288,7 +271,9 @@ export default function App() {
       }, vehicle.physicalInputUnits || preferences.units);
       setEngineBusy(true);
       setEngineSolution(null);
-      const result = await composeGripStreet(ENGINE_GAME[vehicle.game], { ...input });
+      const gameId = ENGINE_GAME[vehicle.game];
+      if (gameId === undefined) throw new Error('Unsupported game; no native engine mapping exists.');
+      const result = await composeGripStreet(gameId, { ...input });
       setEngineSolution(result);
       if (!result.success) Alert.alert('Engine calculation failed', result.error || 'The engine rejected this input.');
     } catch (error) {
@@ -316,18 +301,18 @@ export default function App() {
     updateVehicle({ builds: [...vehicle.builds, next], activeBuildId: next.id });
   };
   const addVehicle = () => {
-    if (!draft.make.trim() || !draft.model.trim() || !draft.weight.trim() || !draft.front.trim()) {
-      Alert.alert('Vehicle details required', 'Enter manufacturer, model, weight, and front weight distribution.');
+    if (!draft.make.trim() || !draft.model.trim() || !draft.weight.trim() || !draft.front.trim() || !draft.power.trim() || !draft.torque.trim() || !draft.wheelbase.trim() || !draft.track.trim() || !draft.tireDiameter.trim() || draft.drivetrain === 'Unknown' || draft.adjustableAero === null) {
+      Alert.alert('Vehicle details required', 'Enter vehicle identity, every physical input, drivetrain, and known adjustable-aero status. Unknown data stays missing; no defaults are supplied.');
       return;
     }
     const firstBuild: BuildProfile = { id: uid(), name: 'Stock / unconfigured', upgrades: {}, updatedAt: Date.now() };
     const next: Vehicle = {
-      id: uid(), game: draft.game, year: draft.year, make: draft.make.trim(), model: draft.model.trim(),
-      pi: draft.pi.trim() || 'Unrated', className: (draft.pi.trim() || '—').split(' ')[0],
+      id: uid(), game: draft.game, year: draft.year.trim(), make: draft.make.trim(), model: draft.model.trim(),
+      pi: draft.pi.trim(), className: (draft.pi.trim() || '—').split(' ')[0],
       weight: draft.weight.trim(), front: draft.front.trim(), drivetrain: draft.drivetrain,
-      power: draft.power.trim() || '—', torque: draft.torque.trim() || '—',
-      wheelbase: draft.wheelbase.trim() || '—', track: draft.track.trim() || '—',
-      tireDiameter: draft.tireDiameter.trim() || '—', builds: [firstBuild], activeBuildId: firstBuild.id,
+      power: draft.power.trim(), torque: draft.torque.trim(),
+      wheelbase: draft.wheelbase.trim(), track: draft.track.trim(),
+      tireDiameter: draft.tireDiameter.trim(), builds: [firstBuild], activeBuildId: firstBuild.id,
       physicalInputSource: 'user-entered', physicalInputUnits: preferences.units, adjustableAero: draft.adjustableAero
     };
     setVehicles(old => [...old, next]);
@@ -387,30 +372,30 @@ export default function App() {
     body = <>
       {header('VEHICLE WORKSPACE', 'Garage', 'Your vehicles, build configurations, and tune readiness.')}
       <Card style={styles.heroCard}>
-        <View style={styles.heroTop}><View style={styles.heroMonogram}><AppText style={styles.heroMonogramText}>{vehicle.make.slice(0, 1).toUpperCase()}</AppText></View>
-          <View style={styles.heroIdentity}><Label>ACTIVE VEHICLE</Label><AppText style={styles.heroName}>{vehicle.make} {vehicle.model}</AppText>
-            <AppText style={styles.pageSubtitle}>{vehicle.year}  ·  {vehicle.game}</AppText></View>
+        {vehicles.length === 0 ? <><AppText style={styles.heroName}>No vehicle selected</AppText><AppText style={styles.pageSubtitle}>Create a profile from known, user-entered facts to begin the local workflow.</AppText><Button title="+ ADD VEHICLE PROFILE" variant="primary" onPress={() => setAddOpen(true)} /></> : <><View style={styles.heroTop}><View style={styles.heroMonogram}><AppText style={styles.heroMonogramText}>{(vehicle.make || '?').slice(0, 1).toUpperCase()}</AppText></View>
+          <View style={styles.heroIdentity}><Label>ACTIVE VEHICLE</Label><AppText style={styles.heroName}>{vehicle.make || 'Vehicle identity missing'} {vehicle.model}</AppText>
+            <AppText style={styles.pageSubtitle}>{vehicle.year || 'Year unknown'}  ·  {vehicle.game}</AppText></View>
           <View style={styles.classBadge}><AppText style={styles.classBadgeText}>{vehicle.pi}</AppText></View></View>
         <View style={styles.heroMetrics}><Stat value={vehicle.drivetrain} label="DRIVE" /><Stat value={vehicle.weight} label="WEIGHT" /><Stat value={vehicle.front} label="FRONT" /></View>
-        <View style={styles.buttonRow}><Button title="OPEN BUILD" onPress={() => setScreen('Build')} /><Button title="CREATE TUNE" variant="primary" onPress={() => setScreen('Tune')} /></View>
+        <View style={styles.buttonRow}><Button title="OPEN BUILD" onPress={() => setScreen('Build')} /><Button title="CREATE TUNE" variant="primary" onPress={() => setScreen('Tune')} /></View></>}
       </Card>
       <View style={styles.statsRow}><Stat value={String(vehicles.length).padStart(2, '0')} label="VEHICLES" /><Stat value={String(tunes.length).padStart(2, '0')} label="TUNE PROFILES" /><Stat value={String(vehicles.reduce((n, v) => n + v.builds.length, 0)).padStart(2, '0')} label="BUILDS" /></View>
       <SectionTitle title="VEHICLE PROFILES" trailing={vehicles.length + ' SAVED'} />
       {vehicles.map(v => <Pressable key={v.id} onPress={() => setSelectedVehicleId(v.id)}
         style={[styles.vehicleCard, v.id === vehicle.id && styles.vehicleCardActive]}>
-        <View style={styles.vehicleMark}><AppText style={styles.vehicleMarkText}>{v.make.slice(0, 1).toUpperCase()}</AppText></View>
+        <View style={styles.vehicleMark}><AppText style={styles.vehicleMarkText}>{(v.make || '?').slice(0, 1).toUpperCase()}</AppText></View>
         <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{v.make} {v.model}</AppText>
           <AppText style={styles.smallMuted}>{v.game} · {v.year} · {v.pi}</AppText></View>
         <AppText style={styles.vehicleState}>{v.id === vehicle.id ? 'ACTIVE' : 'SELECT'}</AppText>
       </Pressable>)}
       <Button title="+ ADD VEHICLE PROFILE" variant="primary" onPress={() => setAddOpen(true)} />
-      <DemoNotice>PREVIEW DATA · The sample vehicle is illustrative. No official Forza vehicle catalog is connected.</DemoNotice>
+      {vehicles.length === 0 ? <DemoNotice>NO VEHICLES SAVED · Add a vehicle using values you know. ATLAS does not insert a demo vehicle or infer specifications.</DemoNotice> : null}{recoveryMessage ? <DemoNotice>{recoveryMessage}</DemoNotice> : null}
     </>;
   } else if (screen === 'Build') {
     body = <>
       {header('CONFIGURATION WORKSPACE', 'Vehicle build', 'The installed parts define the vehicle that will be tuned.')}
       <Card><Label>SELECT VEHICLE</Label>{vehiclePicker}
-        <View style={styles.divider} /><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{vehicle.make} {vehicle.model}</AppText>
+        <View style={styles.divider} /><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{vehicle.make || 'Vehicle identity missing'} {vehicle.model}</AppText>
           <AppText style={styles.pillTag}>{vehicle.pi}</AppText></View>
         <View style={styles.dataGrid}>{metricRows.map(([k, v]) => <View key={k} style={styles.dataCell}><Label>{k}</Label><AppText style={styles.dataValue}>{v}</AppText></View>)}</View>
       </Card>
@@ -427,7 +412,7 @@ export default function App() {
         <View style={styles.upgradeGrid}>{items.map(item => {
           const selected = (build.upgrades[group] || []).includes(item);
           return <Pressable key={item} accessibilityRole="checkbox" accessibilityState={{ checked: selected }}
-            onPress={() => toggleUpgrade(group, item)} style={[styles.upgradeOption, selected && styles.upgradeOptionSelected]}>
+            onPress={() => Alert.alert('Upgrade evidence required', 'These prototype labels do not establish availability or compatibility for this vehicle.')} style={[styles.upgradeOption, selected && styles.upgradeOptionSelected]}>
             <AppText style={[styles.upgradeCheck, selected && styles.upgradeCheckSelected]}>{selected ? '✓' : '+'}</AppText>
             <AppText style={styles.upgradeLabel}>{item}</AppText>
           </Pressable>;
@@ -435,14 +420,14 @@ export default function App() {
       </Card>)}
       <Button title="CONTINUE TO TUNE  →" variant="primary" onPress={() => setScreen('Tune')} />
       <Button title="DELETE VEHICLE PROFILE" variant="quiet" onPress={deleteVehicle} />
-      <DemoNotice>UPGRADE SELECTOR PREVIEW · Options are illustrative controls, not an authoritative catalog of parts available for this exact vehicle.</DemoNotice>
+      <DemoNotice>UPGRADE OPTIONS UNVERIFIED · Compatibility must be verified for this exact vehicle before tuning. Selecting a part does not establish compatibility.</DemoNotice>
     </>;
   } else if (screen === 'Tune') {
     const savedForBuild = tunes.filter(t => t.vehicleId === vehicle.id && t.buildId === build.id);
     const stale = savedForBuild.some(t => t.buildSignature !== currentSignature);
     body = <>
       {header('TUNING WORKSPACE', 'Tune', 'Tune the selected build for a specific driving discipline.')}
-      <Card><Label>ACTIVE VEHICLE & BUILD</Label><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{vehicle.make} {vehicle.model}</AppText><AppText style={styles.pillTag}>{vehicle.pi}</AppText></View>
+      <Card><Label>ACTIVE VEHICLE & BUILD</Label><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{vehicle.make || 'Vehicle identity missing'} {vehicle.model}</AppText><AppText style={styles.pillTag}>{vehicle.pi}</AppText></View>
         <AppText style={styles.smallMuted}>{build.name} · {selectedUpgrades} upgrades selected</AppText>
         <Button title="EDIT INSTALLED UPGRADES" compact onPress={() => setScreen('Build')} />
         <View style={styles.divider} /><Label>GAME</Label>{gamePicker}
@@ -456,11 +441,11 @@ export default function App() {
           : engineCapabilities?.error || 'Checking local native engine…'}</AppText>
         {engineCapabilities?.available ? <>
           <AppText style={styles.smallMuted}>Grip-Street support: {engineCapabilities.features?.grip_street_tune ? 'yes' : 'no'} · Verified ranges: {engineCapabilities.rangesVerified ? 'yes' : 'no'} · Catalog evidence: {engineCapabilities.catalogEvidence === 2 ? 'verified' : engineCapabilities.catalogEvidence === 1 ? 'unconfirmed fixture' : 'missing'} · Embedded catalog count: {engineCapabilities.catalogCount ?? '—'}</AppText>
-          {!engineCapabilities.rangesVerified ? <DemoNotice>FIXTURE-ONLY ENGINE DATA · This adapter reports unconfirmed tuning ranges. Output is an engineering fixture calculation, not a production recommendation. FH5 catalog is empty; FH6 and FM2023 catalogs are absent. Slider mappings and ranges are not verified. Brake, spring, and damper assumptions require engineering review.</DemoNotice> : null}
+          {!engineCapabilities.rangesVerified || engineCapabilities.catalogEvidence !== 2 ? <DemoNotice>FIXTURE / UNVERIFIED ENGINE DATA · Production tuning is disabled until verified catalog evidence and slider ranges are available. Raw fixture output is not shown as a solution.</DemoNotice> : null}
           {!engineCapabilities.features?.lap_analytics ? <AppText style={styles.smallMuted}>Lap Analytics is a separate component and is not exposed by this engine ABI.</AppText> : null}
         </> : null}
-        <Button title={engineBusy ? 'CALCULATING…' : 'RUN FIXTURE-ONLY ENGINE CALCULATION'} variant="primary" disabled={engineBusy || !engineCapabilities?.available || !engineCapabilities.features?.grip_street_tune} onPress={runEngineComposition} />
-        {engineSolution?.success && engineSolution.values ? <View style={styles.engineResults}>
+        <Button title={engineBusy ? 'CALCULATING…' : 'RUN VERIFIED ENGINE TUNING'} variant="primary" disabled={engineBusy || !engineCapabilities?.available || !engineCapabilities.features?.grip_street_tune || !engineCapabilities.rangesVerified || engineCapabilities.catalogEvidence !== 2} onPress={runEngineComposition} />
+        {engineCapabilities?.rangesVerified && engineCapabilities.catalogEvidence === 2 && engineSolution?.success && engineSolution.values ? <View style={styles.engineResults}>
           <AppText style={styles.parameterName}>Native ABI output · {engineSolution.rangeEvidenceStatus || 'evidence unknown'}</AppText>
           {Object.entries(engineSolution.values).map(([key, value]) => <View key={key} style={styles.dataRow}><AppText style={styles.smallMuted}>{key}</AppText><AppText style={styles.dataValue}>{String(value)}</AppText></View>)}
           {engineSolution.notes ? <AppText style={styles.smallMuted}>Engine notes: {engineSolution.notes}</AppText> : null}
@@ -476,11 +461,11 @@ export default function App() {
         <AppText style={styles.pillTag}>DEMO VALUES</AppText></View>
         {(PARAMS[tuneTab] || []).map((parameter, index) => <View key={parameter} style={styles.parameterRow}>
           <View style={styles.parameterInfo}><AppText style={styles.parameterName}>{parameter}</AppText><AppText style={styles.micro}>Range pending verification</AppText></View>
-          <Pressable accessibilityLabel={'Decrease ' + parameter} onPress={() => changeTuneValue(index, -0.5)} style={styles.stepper}><AppText style={styles.stepperText}>−</AppText></Pressable>
-          <AppText style={styles.parameterValue}>{(values[tuneTab] || INITIAL_VALUES[tuneTab])[index]}</AppText>
-          <Pressable accessibilityLabel={'Increase ' + parameter} onPress={() => changeTuneValue(index, 0.5)} style={styles.stepper}><AppText style={styles.stepperText}>+</AppText></Pressable>
+          <Pressable accessibilityLabel={'Decrease ' + parameter} onPress={() => changeTuneValue(index, -0.5)} disabled style={styles.stepper}><AppText style={styles.stepperText}>−</AppText></Pressable>
+          <AppText style={styles.parameterValue}>Unverified</AppText>
+          <Pressable accessibilityLabel={'Increase ' + parameter} onPress={() => changeTuneValue(index, 0.5)} disabled style={styles.stepper}><AppText style={styles.stepperText}>+</AppText></Pressable>
         </View>)}
-        <DemoNotice>DEMO ONLY · Values are editable placeholders. They are not solver output, verified Forza slider ranges, or tuning recommendations.</DemoNotice>
+        <DemoNotice>UNVERIFIED SLIDER UNITS · Forza parameter ranges and slider conversions have not been validated. Controls are intentionally read-only until evidence is available.</DemoNotice>
       </Card>
       <Card><Label>PROFILE ACTIONS</Label><Button title="SAVE TUNE PROFILE" variant="primary" onPress={saveTune} />
         <Button title={'VIEW SAVED PROFILES (' + savedForBuild.length + ')'} onPress={() => setScreen('Setups')} />
@@ -538,7 +523,7 @@ export default function App() {
       : ['Circuit', 'Street', 'Drift', 'Rally', 'Drag', 'Cross-Country'];
     body = <>
       {header('TELEMETRY WORKSPACE', 'Lap analysis', 'A dedicated workspace for session data and driving performance.')}
-      <Card><Label>ACTIVE VEHICLE</Label><AppText style={styles.cardHeading}>{vehicle.make} {vehicle.model}</AppText>
+      <Card><Label>ACTIVE VEHICLE</Label><AppText style={styles.cardHeading}>{vehicle.make || 'Vehicle identity missing'} {vehicle.model}</AppText>
         <AppText style={styles.smallMuted}>{vehicle.game} · {build.name}</AppText>
         <Label>SESSION TYPE</Label><View style={styles.chipWrap}>{sessionTypes.map(m => <Chip key={m} title={m} selected={lapMode === m} onPress={() => setLapMode(m)} />)}</View>
       </Card>
@@ -568,11 +553,11 @@ export default function App() {
           onPress={() => setPreferences(p => ({ ...p, haptics: !p.haptics }))} /></View>
       </Card>
       <Card><Label>LOCAL PREVIEW DATA</Label><AppText style={styles.smallMuted}>Vehicle profiles, builds, tune profiles, and preferences are stored on this device.</AppText>
-        <Button title="RESET DEMO WORKSPACE" variant="danger" onPress={() => Alert.alert('Reset preview data?', 'This removes locally saved demo vehicles, builds, and tune profiles.', [
+        <Button title="CLEAR LOCAL WORKSPACE" variant="danger" onPress={() => Alert.alert('Reset preview data?', 'This removes locally saved vehicles, builds, and tune profiles.', [
           { text: 'Cancel', style: 'cancel' }, { text: 'Reset', style: 'destructive', onPress: async () => {
             await AsyncStorage.removeItem(STORE_KEY);
-            setVehicles([DEFAULT_VEHICLE]); setSelectedVehicleId(DEFAULT_VEHICLE.id);
-            setTunes([]); setValues(cloneValues()); setPreferences({ units: 'Metric', precision: 1, haptics: true });
+            setVehicles([]); setSelectedVehicleId('');
+            await AsyncStorage.removeItem(LEGACY_KEY); setTunes([]); setValues(cloneValues()); setPreferences({ units: 'Metric', precision: 1, haptics: true });
             setScreen('Garage');
           }}
         ])} />
