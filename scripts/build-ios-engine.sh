@@ -59,7 +59,7 @@ root = pathlib.Path(sys.argv[1])
 with (root / 'Info.plist').open('rb') as f:
     info = plistlib.load(f)
 libs = info.get('AvailableLibraries', [])
-for platform, variant, required_arch in [('iOS', None, 'arm64'), ('iOS', 'simulator', 'arm64')]:
+for platform, variant, required_arch in [('ios', None, 'arm64'), ('ios', 'simulator', 'arm64')]:
     match = [x for x in libs if x.get('SupportedPlatform') == platform and x.get('SupportedPlatformVariant') == variant]
     if len(match) != 1:
         raise SystemExit(f'Expected exactly one {platform} {variant or "device"} slice; found {len(match)}')

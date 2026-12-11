@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-: "${ANDROID_ABI:?Set ANDROID_ABI explicitly; this script does not assume the product's supported delivery ABIs}"
+: "${ANDROID_ABI:?Set ANDROID_ABI explicitly; supported delivery ABIs are not assumed here}"
 case "$ANDROID_ABI" in arm64-v8a|armeabi-v7a|x86|x86_64) ;; *) echo "Unsupported Android ABI token: $ANDROID_ABI" >&2; exit 2 ;; esac
 : "${ANDROID_HOME:?Set ANDROID_HOME to an installed Android SDK}"
 : "${ANDROID_NDK_HOME:=${ANDROID_NDK_ROOT:-}}"
