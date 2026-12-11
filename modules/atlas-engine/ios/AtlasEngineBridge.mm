@@ -1,5 +1,5 @@
 #import "AtlasEngineBridge.h"
-#import <AtlasEngineCore/atlas_engine.h>
+#include <atlas_engine.h>
 #import <math.h>
 
 static NSString *AtlasCString(const char *value) {

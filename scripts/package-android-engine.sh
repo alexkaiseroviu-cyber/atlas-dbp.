@@ -11,7 +11,7 @@ cd "$ROOT"
 npx expo prebuild --platform android --no-install
 GRADLE="$ROOT/android/gradlew"
 [[ -x "$GRADLE" ]] || { echo 'Expo prebuild did not create the Android Gradle wrapper' >&2; exit 2; }
-"$GRADLE" --no-daemon :expo-atlas-engine:bundleReleaseAar "-PatlasAndroidAbis=$ANDROID_ABI"
+"$GRADLE" --project-dir "$ROOT/android" --no-daemon :expo-atlas-engine:bundleReleaseAar "-PatlasAndroidAbis=$ANDROID_ABI"
 AAR="$(find "$ROOT/modules/atlas-engine/android/build/outputs/aar" -name '*-release.aar' -type f -print -quit)"
 [[ -n "$AAR" ]] || { echo 'Expo engine AAR was not produced' >&2; exit 1; }
 mkdir -p "$ROOT/build/android"
