@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AtlasDBPEngineModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.atlasdbp.AtlasDBPEngineModule"]
+  }
+}

@@ -10,12 +10,15 @@
     "typecheck": "tsc --noEmit",
     "export:android": "expo export --platform android",
     "export:ios": "expo export --platform ios",
+    "test:engine": "bash scripts/test-engine-integration.sh",
+    "test:autolinking": "node scripts/check-expo-autolinking.mjs",
     "test:units": "node --experimental-strip-types src/units.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "58.0.0",
     "expo-dev-client": "~58.0.22",
+    "expo-atlas-engine": "file:modules/atlas-engine",
     "react": "19.3.0",
     "react-native": "0.88.0"
   },

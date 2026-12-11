@@ -5,9 +5,11 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "autolinking": { "nativeModulesDir": "./modules" },
     "scheme": "atlasdbp",
     "ios": {
       "supportsTablet": true,
+      "deploymentTarget": "17.0",
       "bundleIdentifier": "com.bespokeperformance.atlasdbp"
     },
     "android": {

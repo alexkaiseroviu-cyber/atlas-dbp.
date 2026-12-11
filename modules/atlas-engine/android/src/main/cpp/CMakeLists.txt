@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(atlas_engine_jni LANGUAGES C CXX)
+
+set(ATLAS_BUILD_TESTS OFF CACHE BOOL "Do not build host tests in the Android app" FORCE)
+set(ATLAS_BUILD_BENCHMARKS OFF CACHE BOOL "Disable benchmarks in the Android app" FORCE)
+set(ATLAS_STRICT_WARNINGS ON CACHE BOOL "Keep strict engine diagnostics" FORCE)
+get_filename_component(ATLAS_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../../../" ABSOLUTE)
+add_subdirectory("${ATLAS_REPOSITORY_ROOT}/third_party/atlas-engine" "${CMAKE_CURRENT_BINARY_DIR}/atlas-engine")
+
+add_library(atlas_engine_jni SHARED atlas_engine_jni.cpp)
+target_compile_features(atlas_engine_jni PRIVATE cxx_std_17)
+target_compile_options(atlas_engine_jni PRIVATE -ffp-contract=off -fvisibility=hidden)
+target_include_directories(atlas_engine_jni PRIVATE "${ATLAS_REPOSITORY_ROOT}/third_party/atlas-engine/include")
+find_library(android_log_lib log)
+target_link_libraries(atlas_engine_jni PRIVATE atlas_engine "${android_log_lib}")

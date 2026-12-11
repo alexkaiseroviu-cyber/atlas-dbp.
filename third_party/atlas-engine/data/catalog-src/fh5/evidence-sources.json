@@ -1,0 +1,30 @@
+{
+  "game": "FH5",
+  "snapshot_date": "2026-12-06",
+  "sources": [
+    {
+      "name": "official-forza-fh5-car-list",
+      "url": "https://forza.net/fh5cars",
+      "retrieved_claim": "Unfiltered results show 902 cars; page updated 26 March 2026; rows include car model, car type, nickname, and numeric ID.",
+      "role": "primary roster identity"
+    },
+    {
+      "name": "gamesradar-fh5-car-list",
+      "url": "https://www.gamesradar.com/forza-horizon-5-car-list/",
+      "retrieved_claim": "Reports 899 regular cars plus three limited-time promotion cars for 902 total and lists manufacturer/model identities.",
+      "role": "independent roster identity cross-check"
+    },
+    {
+      "name": "kudosprime-fh5-carlist",
+      "url": "https://www.kudosprime.com/fh5/carlist.php",
+      "retrieved_claim": "Database reports 903 model(s) and notes that it counts unique models, while also exposing stock drivetrain and performance fields.",
+      "role": "independent technical reference; count conflict requires resolution"
+    }
+  ],
+  "acceptance": {
+    "official_identity_count": 902,
+    "independent_identity_count": 902,
+    "technical_database_count": 903,
+    "production_ingestion_status": "blocked_pending_count_reconciliation_and_row_level_crosswalk"
+  }
+}

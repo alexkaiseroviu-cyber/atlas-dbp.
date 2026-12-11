@@ -1,0 +1,15 @@
+{
+  "game": "FM2023",
+  "note": "Engine features declared for this game. catalog_lookup is false because no verified vehicle catalog exists; lap_analytics is false because the engine has no lap-analytics code. Must equal adapter.cpp (tests/unit/adapter_tests.cpp).",
+  "engine_features": {
+    "grip_street_tune": true,
+    "gearing": true,
+    "aero": true,
+    "share_string": true,
+    "catalog_lookup": false,
+    "lap_analytics": false
+  },
+  "evidence": {
+    "catalog": "missing"
+  }
+}

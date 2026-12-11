@@ -1,0 +1,18 @@
+{
+  "game": "FH5",
+  "catalog_version": "fixture",
+  "verified_patch": "UNKNOWN",
+  "vehicles": [
+    {
+      "id": "fixture-001",
+      "make": "Fixture",
+      "model": "Reference",
+      "category": "Test",
+      "sources": [
+        {"name": "identity-source-a", "url": "https://example.invalid/a"},
+        {"name": "identity-source-b", "url": "https://example.invalid/b"}
+      ],
+      "fields": {"weight_kg": "UNKNOWN", "drivetrain": "UNKNOWN"}
+    }
+  ]
+}

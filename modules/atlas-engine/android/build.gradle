@@ -1,0 +1,31 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+android {
+  namespace 'expo.modules.atlasdbp'
+  compileSdkVersion rootProject.ext.compileSdkVersion
+
+  defaultConfig {
+    // Matches the preserved native Android application baseline in legacy-native/android.
+    minSdkVersion 26
+    externalNativeBuild {
+      cmake {
+        cppFlags '-std=c++17 -ffp-contract=off'
+        arguments '-DANDROID_STL=c++_shared', '-DATLAS_BUILD_TESTS=OFF', '-DATLAS_STRICT_WARNINGS=ON'
+      }
+    }
+    def selectedAbis = (project.findProperty('atlasAndroidAbis') ?: '').toString()
+      .split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+    if (!selectedAbis.isEmpty()) ndk { abiFilters(*selectedAbis) }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path 'src/main/cpp/CMakeLists.txt'
+    }
+  }
+
+  buildTypes {
+    release { minifyEnabled false }
+  }
+}

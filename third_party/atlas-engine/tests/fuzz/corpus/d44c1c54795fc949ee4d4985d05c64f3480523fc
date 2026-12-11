@@ -1,0 +1,12 @@
+# Serializer fuzz corpus
+
+Seed inputs for `atlas_serializer_libfuzzer`:
+
+- `valid-zero-tune.at1`: checked-in AT1 golden vector.
+- `valid-bhex digit.
+
+Run with:
+
+```sh
+./build-clang-fuzzer/atlas_serializer_libfuzzer \
+  tests/000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,00ts as named files and review them before committing.

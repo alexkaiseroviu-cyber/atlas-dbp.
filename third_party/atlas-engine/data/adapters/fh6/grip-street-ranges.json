@@ -1,0 +1,23 @@
+{
+  "game": "FH6",
+  "profile": "Grip-Street",
+  "snapshot_date": "UNKNOWN",
+  "verification_status": "unconfirmed_fixture_only",
+  "note": "FH6 adapter boundary fixture only; no production roster, patch snapshot, or verified tuning-page ranges are included.",
+  "spring": [100.0, 1000.0], "ride_height": [0.0, 20.0], "damper": [1.0, 20.0], "arb": [1.0, 20.0],
+  "camber": [-5.0, 5.0], "toe": [-2.0, 2.0], "caster": [1.0, 10.0], "pressure": [1.0, 10.0],
+  "differential": [0.0, 100.0], "brake_balance": [0.0, 100.0], "brake_pressure": [0.0, 100.0],
+  "field_evidence": {
+    "spring": "unconfirmed_fixture",
+    "ride_height": "unconfirmed_fixture",
+    "damper": "unconfirmed_fixture",
+    "arb": "unconfirmed_fixture",
+    "camber": "unconfirmed_fixture",
+    "toe": "unconfirmed_fixture",
+    "caster": "unconfirmed_fixture",
+    "pressure": "unconfirmed_fixture",
+    "differential": "unconfirmed_fixture",
+    "brake_balance": "unconfirmed_fixture",
+    "brake_pressure": "unconfirmed_fixture"
+  }
+}

@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.22)
+project(atlas_app_engine_contract LANGUAGES C CXX)
+
+set(ATLAS_BUILD_TESTS OFF CACHE BOOL "Use the engine's dedicated test workflow" FORCE)
+set(ATLAS_BUILD_BENCHMARKS OFF CACHE BOOL "No benchmarks in app ABI contract test" FORCE)
+if(NOT DEFINED ATLAS_STRICT_WARNINGS)
+  set(ATLAS_STRICT_WARNINGS ON CACHE BOOL "Enable engine strict warnings" FORCE)
+endif()
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../third_party/atlas-engine" "${CMAKE_CURRENT_BINARY_DIR}/atlas-engine")
+
+enable_testing()
+add_executable(atlas_app_engine_abi_contract engine_abi_contract.c)
+target_compile_features(atlas_app_engine_abi_contract PRIVATE c_std_11)
+target_link_libraries(atlas_app_engine_abi_contract PRIVATE atlas_engine)
+add_test(NAME atlas_app_engine_abi_contract COMMAND atlas_app_engine_abi_contract)

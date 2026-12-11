@@ -25,6 +25,10 @@ captures/
 .vscode/
 *.swp
 *.swo
+node_modules/
+dist/
+/android/
+/ios/
 
 # Secrets and signing material
 .env
