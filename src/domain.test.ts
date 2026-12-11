@@ -19,8 +19,11 @@ store.data.set(LEGACY_KEY, JSON.stringify({ vehicles: [{ id: 'kept' }], prefs: {
 const migrated = await restoreWorkspace(store);
 assert.equal(migrated.status, 'migrated'); assert.equal(migrated.workspace.vehicles.length, 1);
 await saveWorkspace(store, migrated.workspace); assert.equal(JSON.parse(store.data.get(STORE_KEY)!).version, 3);
+assert.ok(store.data.has(LEGACY_KEY), 'migration retains the source record for recovery');
 store.data.set(STORE_KEY, '{broken');
 const corrupt = await restoreWorkspace(store); assert.equal(corrupt.status, 'recovered'); assert.match(corrupt.workspace.recovery[0], /preserved/); assert.equal(corrupt.workspace.vehicles.length, 0);
 store.data.set(STORE_KEY, JSON.stringify({ version: 3, vehicles: 'partial', tunes: [] }));
 assert.equal((await restoreWorkspace(store)).status, 'recovered');
+const failing: StorageLike = { getItem: async () => null, setItem: async () => { throw new Error('disk full'); }, removeItem: async () => undefined };
+await assert.rejects(() => saveWorkspace(failing, migrated.workspace), /disk full/);
 console.log('domain and persistence tests passed');

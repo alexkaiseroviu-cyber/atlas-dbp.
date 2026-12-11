@@ -7,9 +7,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
 import { toEngineVehicleInput, unitLabels } from './src/units';
 import { restoreWorkspace, saveWorkspace, STORE_KEY, LEGACY_KEY } from './src/persistence';
-import { validateTuningRequest, type Game as DomainGame } from './src/domain';
+import { validateTuningRequest } from './src/domain';
 
-type Game = 'Forza Horizon 5' | 'Forza Horizon 6' | 'Forza Motorsport (2023)';
+type Game = 'Forza Horizon 5' | 'Forza Horizon 6' | 'Forza Motorsport (2023)' | 'Unknown';
 type Drivetrain = 'AWD' | 'RWD' | 'FWD' | 'Unknown';
 type Screen = 'Garage' | 'Build' | 'Tune' | 'Compare' | 'Setups' | 'Laps' | 'Settings' | 'More';
 type BuildProfile = { id: string; name: string; upgrades: Record<string, string[]>; updatedAt: number };
@@ -104,7 +104,8 @@ function migrateVehicles(input: any[]): Vehicle[] {
       upgrades: raw.upgrades && typeof raw.upgrades === 'object' ? raw.upgrades : {}, updatedAt: Date.now()
     };
     return {
-      id: String(raw.id || 'imported-' + index), game: GAMES.includes(raw.game) ? raw.game : 'Forza Horizon 5',
+      ...raw,
+      id: String(raw.id || 'imported-' + index), game: GAMES.includes(raw.game) ? raw.game : 'Unknown',
       year: String(raw.year || ''), make: String(raw.make || 'Unknown'), model: String(raw.model || 'Vehicle'),
       pi: String(raw.pi || ''), className: String(raw.className || String(raw.pi || '').split(' ')[0] || '—'),
       weight: String(raw.weight || ''), front: String(raw.front || ''),
@@ -172,6 +173,7 @@ export default function App() {
   const [addOpen, setAddOpen] = useState(false);
   const [draft, setDraft] = useState<DraftVehicle>(EMPTY_DRAFT);
   const [loaded, setLoaded] = useState(false);
+  const [persistenceWritable, setPersistenceWritable] = useState(true);
   const [engineCapabilities, setEngineCapabilities] = useState<EngineCapabilities | null>(null);
   const [engineSolution, setEngineSolution] = useState<EngineSolution | null>(null);
   const [engineBusy, setEngineBusy] = useState(false);
@@ -184,6 +186,7 @@ export default function App() {
         const restored = await restoreWorkspace(AsyncStorage);
         if (!alive) return;
         const data = restored.workspace;
+        setPersistenceWritable(restored.status !== 'recovered');
         setVehicles(migrateVehicles(data.vehicles));
         setTunes(Array.isArray(data.tunes) ? data.tunes as Tune[] : []);
         setPreferences(p => ({ ...p, ...(data.preferences as Partial<Preferences>) }));
@@ -197,10 +200,10 @@ export default function App() {
     return () => { alive = false; };
   }, []);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !persistenceWritable) return;
     saveWorkspace(AsyncStorage, { version: 3, vehicles, tunes, preferences, selectedVehicleId: selectedVehicleId || null, recovery: [] })
       .catch(error => Alert.alert('Storage warning', `The latest local changes could not be saved: ${error instanceof Error ? error.message : 'unknown storage error'}`));
-  }, [loaded, vehicles, tunes, preferences, selectedVehicleId]);
+  }, [loaded, persistenceWritable, vehicles, tunes, preferences, selectedVehicleId]);
 
   const vehicle = vehicles.find(v => v.id === selectedVehicleId) || vehicles[0] || EMPTY_VEHICLE;
   const build = vehicles.length ? activeBuild(vehicle) : EMPTY_BUILD;
@@ -253,6 +256,33 @@ export default function App() {
       Alert.alert('Aero status required', 'Choose whether this exact build has adjustable aero. The app will not infer it from the part checklist.');
       return;
     }
+    const gameId = ENGINE_GAME[vehicle.game];
+    const validation = validateTuningRequest({
+      game: { id: vehicle.game, name: vehicle.game, status: 'user_entered', ...(gameId === undefined ? {} : { engineGameId: gameId }) },
+      vehicle: {
+        id: vehicle.id, gameId: { value: vehicle.game, status: 'user_entered' },
+        year: { value: Number(vehicle.year) || null, status: vehicle.year ? 'user_entered' : 'missing' },
+        make: { value: vehicle.make || null, status: vehicle.make ? 'user_entered' : 'missing' },
+        model: { value: vehicle.model || null, status: vehicle.model ? 'user_entered' : 'missing' },
+        pi: { value: vehicle.pi || null, status: vehicle.pi ? 'user_entered' : 'missing' },
+        mass: { value: Number(vehicle.weight) || null, status: vehicle.weight ? 'user_entered' : 'missing' },
+        frontWeightPercent: { value: Number(vehicle.front) || null, status: vehicle.front ? 'user_entered' : 'missing' },
+        drivetrain: { value: vehicle.drivetrain, status: 'user_entered' },
+        power: { value: Number(vehicle.power) || null, status: vehicle.power ? 'user_entered' : 'missing' },
+        torque: { value: Number(vehicle.torque) || null, status: vehicle.torque ? 'user_entered' : 'missing' },
+        wheelbase: { value: Number(vehicle.wheelbase) || null, status: vehicle.wheelbase ? 'user_entered' : 'missing' },
+        track: { value: Number(vehicle.track) || null, status: vehicle.track ? 'user_entered' : 'missing' },
+        tireDiameter: { value: Number(vehicle.tireDiameter) || null, status: vehicle.tireDiameter ? 'user_entered' : 'missing' },
+        adjustableAero: { value: vehicle.adjustableAero, status: 'user_entered' }
+      },
+      build: { id: build.id, vehicleId: vehicle.id, name: build.name, upgrades: [], updatedAt: build.updatedAt },
+      discipline: { id: discipline, gameId: vehicle.game, name: discipline, status: 'unconfirmed_fixture', engineSupported: false },
+      physicalUnits: vehicle.physicalInputUnits || preferences.units
+    });
+    if (!validation.valid) {
+      Alert.alert('Tuning request blocked', validation.errors.join('\n'));
+      return;
+    }
     if (!engineCapabilities?.available || !engineCapabilities.features?.grip_street_tune || !engineCapabilities.rangesVerified || engineCapabilities.catalogEvidence !== 2) {
       Alert.alert('Engine unavailable', engineCapabilities?.error || 'Production catalog and tuning-range evidence are not verified. Fixture-only engine output is blocked.');
       return;
@@ -271,7 +301,6 @@ export default function App() {
       }, vehicle.physicalInputUnits || preferences.units);
       setEngineBusy(true);
       setEngineSolution(null);
-      const gameId = ENGINE_GAME[vehicle.game];
       if (gameId === undefined) throw new Error('Unsupported game; no native engine mapping exists.');
       const result = await composeGripStreet(gameId, { ...input });
       setEngineSolution(result);
@@ -433,7 +462,7 @@ export default function App() {
         <View style={styles.divider} /><Label>GAME</Label>{gamePicker}
         <Label>TUNE DISCIPLINE</Label><View style={styles.disciplineGrid}>{disciplines.map(d =>
           <Chip key={d} title={d} selected={discipline === d} onPress={() => setDiscipline(d)} />)}</View>
-        <AppText style={styles.smallMuted}>The selected game and objective are saved with the tune profile.</AppText>
+        <AppText style={styles.smallMuted}>Discipline labels are unverified prototype options. No selected option is treated as engine-supported; tuning requests remain blocked until evidence is available.</AppText>
       </Card>
       <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>ENGINE STATUS</AppText><AppText style={styles.pillTag}>{engineCapabilities?.available ? 'NATIVE MODULE' : 'UNAVAILABLE'}</AppText></View>
         <AppText style={styles.smallMuted}>{engineCapabilities?.available
@@ -556,8 +585,10 @@ export default function App() {
         <Button title="CLEAR LOCAL WORKSPACE" variant="danger" onPress={() => Alert.alert('Reset preview data?', 'This removes locally saved vehicles, builds, and tune profiles.', [
           { text: 'Cancel', style: 'cancel' }, { text: 'Reset', style: 'destructive', onPress: async () => {
             await AsyncStorage.removeItem(STORE_KEY);
+            await AsyncStorage.removeItem(LEGACY_KEY);
+            setPersistenceWritable(true);
             setVehicles([]); setSelectedVehicleId('');
-            await AsyncStorage.removeItem(LEGACY_KEY); setTunes([]); setValues(cloneValues()); setPreferences({ units: 'Metric', precision: 1, haptics: true });
+            setTunes([]); setValues(cloneValues()); setPreferences({ units: 'Metric', precision: 1, haptics: true });
             setScreen('Garage');
           }}
         ])} />
