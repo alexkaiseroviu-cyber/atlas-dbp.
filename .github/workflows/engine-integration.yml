@@ -1,107 +1,30 @@
-name: Engine integration
+name: Legacy engine (archived workstation)
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+  push:
+    paths:
+      - 'legacy/workstation/**'
+      - 'scripts/test-engine-integration.sh'
+      - '.github/workflows/engine-integration.yml'
+  pull_request:
+    paths:
+      - 'legacy/workstation/**'
+      - 'scripts/test-engine-integration.sh'
+      - '.github/workflows/engine-integration.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: engine-integration-${{ github.workflow }}-${{ github.ref }}
+  group: legacy-engine-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   linux-engine:
-    name: Linux C++ and C ABI tests
+    name: Linux C++ and C ABI tests (legacy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Engine and app C ABI integration tests
         run: bash scripts/test-engine-integration.sh
-
-  expo-validation:
-    name: Expo TypeScript, units, and bundles
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-      - name: TypeScript validation
-        run: npm run typecheck
-      - name: Physical unit boundary tests
-        run: npm run test:units
-      - name: Native module autolinking
-        run: npm run test:autolinking
-      - name: Expo configuration validation
-        run: npx expo config --type public
-      - name: Android bundle export
-        run: npm run export:android
-      - name: iOS bundle export
-        run: npm run export:ios
-
-  android-native:
-    name: Android NDK AAR packaging (arm64-v8a)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install JavaScript dependencies
-        run: npm ci --no-audit --no-fund
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK and NDK toolchains
-        run: |
-          sdkmanager --install 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'cmake;3.22.1' 'ndk;27.1.12297006'
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
-      - name: Build and inspect the Expo module AAR
-        env:
-          ANDROID_ABI: arm64-v8a
-        run: bash scripts/package-android-engine.sh
-
-  ios-native:
-    name: iOS Xcode XCFramework and app build
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install JavaScript dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Build and inspect engine XCFramework
-        env:
-          IOS_DEPLOYMENT_TARGET: '17.0'
-        run: bash scripts/build-ios-engine.sh
-      - name: Generate Expo iOS project
-        run: npx expo prebuild --platform ios --no-install
-      - name: Install CocoaPods
-        working-directory: ios
-        env:
-          COCOAPODS_DISABLE_STATS: 'true'
-        run: pod install --repo-update
-      - name: Build iOS simulator app without signing
-        run: |
-          xcodebuild \
-            -workspace ios/ATLASDBP.xcworkspace \
-            -scheme ATLASDBP \
-            -sdk iphonesimulator \
-            -configuration Release \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO \
-            build
