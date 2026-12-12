@@ -40,7 +40,7 @@ export function stableVehicleId(gameId: VehicleGameId, manufacturer: string, mod
   return 'veh-' + gameId.toLowerCase() + '-' + (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function validateSource(source: unknown, index: number, issues: VehicleImportIssue[]): source is SourceReference {
+function isIsoTimestamp(value: unknown): value is string { return typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/.test(value) && Number.isFinite(Date.parse(value)); }\n\nfunction validateSource(source: unknown, index: number, issues: VehicleImportIssue[]): source is SourceReference {
   if (!isObject(source)) { issues.push({ index, code: 'SOURCE_INVALID', message: 'Source reference must be an object.' }); return false; }
   for (const key of ['id','title','publisher','sourceType','license','retrievedAt']) {
     if (typeof source[key] !== 'string' || !(source[key] as string).trim()) { issues.push({ index, code: 'SOURCE_FIELD_REQUIRED', field: key, message: 'Source ' + key + ' is required.' }); return false; }
@@ -57,7 +57,7 @@ function validateEvidence(value: unknown, field: string, sources: Set<string>, i
   if (!value.sourceIds.every(id => typeof id === 'string' && sources.has(id))) { issues.push({ index, code: 'EVIDENCE_SOURCE_UNKNOWN', field, message: 'Field ' + field + ' references an unknown source.' }); return false; }
   if (value.value === null && !['MISSING','UNVERIFIED','CONFLICTED'].includes(value.status as string)) { issues.push({ index, code: 'EVIDENCE_VALUE_MISSING', field, message: 'Field ' + field + ' has a null value with a non-missing status.' }); return false; }
   if (value.value !== null && value.status === 'MISSING') { issues.push({ index, code: 'EVIDENCE_STATUS_MISMATCH', field, message: 'Field ' + field + ' has a value marked MISSING.' }); return false; }
-  if (value.confidence !== null && (typeof value.confidence !== 'number' || !Number.isFinite(value.confidence) || value.confidence < 0 || value.confidence > 1)) { issues.push({ index, code: 'EVIDENCE_CONFIDENCE_INVALID', field, message: 'Field ' + field + ' confidence must be between 0 and 1.' }); return false; }
+  if (!('confidence' in value) || (value.confidence !== null && (typeof value.confidence !== 'number' || !Number.isFinite(value.confidence) || value.confidence < 0 || value.confidence > 1))) { issues.push({ index, code: 'EVIDENCE_CONFIDENCE_INVALID', field, message: 'Field ' + field + ' confidence must be between 0 and 1.' }); return false; }
   if (value.status === 'VERIFIED' && value.value !== null && value.sourceIds.length === 0) { issues.push({ index, code: 'VERIFIED_WITHOUT_SOURCE', field, message: 'Verified field ' + field + ' requires at least one source.' }); return false; }
   return true;
 }
@@ -92,11 +92,11 @@ export function validateVehicleCatalogRecord(input: unknown, sources: SourceRefe
   if (typeof input.recordStatus !== 'string' || !['VERIFIED','PARTIALLY_VERIFIED','UNVERIFIED','CONFLICTED','MISSING'].includes(input.recordStatus)) issues.push({ index, code: 'RECORD_STATUS_INVALID', field: 'recordStatus', message: 'Invalid record verification status.' });
   const upgrades = Array.isArray(input.upgrades) ? input.upgrades : [];
   for (const upgrade of upgrades) {
-    if (!isObject(upgrade) || typeof upgrade.optionId !== 'string' || !['supported','unsupported','unknown'].includes(String(upgrade.compatibility)) || !Array.isArray(upgrade.sourceIds) || !upgrade.sourceIds.every(s => sourceIds.has(String(s)))) { issues.push({ index, code: 'UPGRADE_INVALID', field: 'upgrades', message: 'Upgrade compatibility entry is invalid or references an unknown source.' }); break; }
+    if (!isObject(upgrade) || typeof upgrade.optionId !== 'string' || !upgrade.optionId.trim() || typeof upgrade.label !== 'string' || !upgrade.label.trim() || !['engine_swap','aspiration','transmission','tire','chassis','handling','aero','other'].includes(String(upgrade.category)) || !['supported','unsupported','unknown'].includes(String(upgrade.compatibility)) || !Array.isArray(upgrade.sourceIds) || !upgrade.sourceIds.every(s => typeof s === 'string' && sourceIds.has(s))) { issues.push({ index, code: 'UPGRADE_INVALID', field: 'upgrades', message: 'Upgrade compatibility entry is invalid or references an unknown source.' }); break; }
   }
   const conflicts = Array.isArray(input.conflicts) ? input.conflicts : [];
   for (const conflict of conflicts) {
-    if (!isObject(conflict) || typeof conflict.field !== 'string' || !Array.isArray(conflict.candidates) || conflict.candidates.length < 2) { issues.push({ index, code: 'CONFLICT_INVALID', field: 'conflicts', message: 'Conflicts must preserve at least two competing candidates.' }); break; }
+    if (!isObject(conflict) || typeof conflict.field !== 'string' || !conflict.field.trim() || !Array.isArray(conflict.candidates) || conflict.candidates.length < 2 || !isIsoTimestamp(conflict.detectedAt) || !conflict.candidates.every(candidate => isObject(candidate) && Array.isArray(candidate.sourceIds) && candidate.sourceIds.every(sourceId => typeof sourceId === 'string' && sourceIds.has(sourceId)))) { issues.push({ index, code: 'CONFLICT_INVALID', field: 'conflicts', message: 'Conflicts must preserve two or more candidates, valid timestamps, and known source references.' }); break; }
   }
   const valid = issues.length === 0;
   return { valid, record: valid ? input as unknown as VehicleCatalogRecord : undefined, issues, missingFields };
@@ -141,7 +141,7 @@ export function importVehicleCatalog(current: VehicleCatalog, rawRecords: unknow
     if (record.recordStatus !== 'VERIFIED') reviewRequired.push(index);
   });
   const sourceErrors = issues.some(issue => issue.index === -1);
-  const committed = rejected.length === 0 && duplicateCandidates.length === 0 && conflicts.length === 0 && !sourceErrors;
+  const committed = rejected.length === 0 && duplicateCandidates.length === 0 && !sourceErrors;
   const catalog = committed ? { schemaVersion:1 as const, sources:[...mergedSources.values()].sort((a,b)=>a.id.localeCompare(b.id)), records:[...current.records,...accepted].sort((a,b)=>a.id.localeCompare(b.id)) } : current;
   return { committed, acceptedCount:committed ? accepted.length : 0, rejectedCount:rejected.length, duplicateCandidates, conflicts, missingFields, reviewRequired:[...new Set(reviewRequired)].sort((a,b)=>a-b), issues, catalog };
 }
