@@ -129,8 +129,9 @@ export type RecommendResult = {
   success: boolean;
   error?: string;
   status?: number;
-  rangesVerified?: boolean;
-  physicalAnalysisComplete?: boolean;
+  /** Runtime may receive 0/1 from native bridges; validation rejects other coercions. */
+  rangesVerified?: boolean | 0 | 1;
+  physicalAnalysisComplete?: boolean | 0 | 1;
   summary?: string;
   rejectionReason?: string;
   warnings?: string[];
@@ -187,6 +188,7 @@ export type IntelligenceView = {
   ok: boolean;
   status: 'success' | 'partial' | 'unavailable' | 'unsupported' | 'invalid_request' | 'error';
   classification: RecommendationClassification;
+  classificationReason: string;
   summary: string;
   rejectionReason: string;
   rangesVerified: boolean;
@@ -238,6 +240,7 @@ function errorView(
     ok: false,
     status,
     classification,
+    classificationReason: extras.classificationReason || message,
     summary: extras.summary || '',
     rejectionReason: extras.rejectionReason || message,
     rangesVerified: false,
@@ -295,24 +298,38 @@ function deriveClassification(
   status: IntelligenceView['status'],
   rangesVerified: boolean,
   parameters: IntelligenceParameterView[],
-): RecommendationClassification {
-  if (status === 'error') return 'native_error';
-  if (status === 'invalid_request') return 'invalid_request';
-  if (status === 'unsupported') return 'unsupported';
-  if (status === 'unavailable') return 'evidence_insufficient';
+  physicalAnalysisComplete: boolean,
+): { classification: RecommendationClassification; reason: string } {
+  if (status === 'error') return { classification: 'native_error', reason: 'Native execution failed.' };
+  if (status === 'invalid_request') return { classification: 'invalid_request', reason: 'Request validation failed.' };
+  if (status === 'unsupported') return { classification: 'unsupported', reason: 'Operation is unsupported for this configuration.' };
+  if (status === 'unavailable') {
+    return { classification: 'evidence_insufficient', reason: 'Engine reported unavailable: insufficient verified evidence for actionable recommendations.' };
+  }
 
-  const hasAvailable = parameters.some(p => p.availability === 'available' && p.proposed !== null);
-  const hasPhysical = parameters.some(p => p.availability === 'physical_only');
+  const hasAvailable = parameters.some(p => p.availability === 'available' && p.proposed !== null && p.evidence === 'verified');
+  const hasPhysicalNumeric = parameters.some(p => p.availability === 'physical_only' && p.proposed !== null);
   const hasFixture = parameters.some(p => p.evidence === 'unconfirmed_fixture');
   const hasUnsupported = parameters.length > 0 && parameters.every(p =>
     p.availability === 'unsupported' || p.availability === 'not_applicable');
 
-  if (status === 'success' && rangesVerified && hasAvailable) return 'verified_game_recommendation';
-  if (hasUnsupported && !hasPhysical && !hasAvailable) return 'unsupported';
-  if (hasFixture && !hasPhysical && !hasAvailable) return 'fixture_only';
-  if (hasPhysical || status === 'partial') return 'physical_analysis_only';
-  if (status === 'success' && rangesVerified) return 'verified_game_recommendation';
-  return 'evidence_insufficient';
+  if (status === 'success' && rangesVerified && hasAvailable) {
+    return { classification: 'verified_game_recommendation', reason: 'Verified ranges and verified available parameters are present.' };
+  }
+  if (hasUnsupported && !hasPhysicalNumeric && !hasAvailable) {
+    return { classification: 'unsupported', reason: 'All parameters are unsupported or not applicable.' };
+  }
+  if (hasFixture && !hasPhysicalNumeric && !hasAvailable) {
+    return { classification: 'fixture_only', reason: 'Only unconfirmed fixture evidence is present; no verified or physical numeric findings.' };
+  }
+  // Partial status alone is not enough — require actual numeric physical findings.
+  if (hasPhysicalNumeric && physicalAnalysisComplete) {
+    return { classification: 'physical_analysis_only', reason: 'Valid physical SI findings are present; game-slider recommendations remain gated.' };
+  }
+  if (status === 'partial' && !hasPhysicalNumeric) {
+    return { classification: 'evidence_insufficient', reason: 'Partial status without valid physical numeric findings.' };
+  }
+  return { classification: 'evidence_insufficient', reason: 'No verified game recommendations or valid physical numeric findings.' };
 }
 
 function validateParameter(raw: RecommendParameter, index: number): { ok: true; value: IntelligenceParameterView } | { ok: false; error: string } {
@@ -321,6 +338,12 @@ function validateParameter(raw: RecommendParameter, index: number): { ok: true; 
   }
   if (typeof raw.parameterId !== 'number' || !Number.isInteger(raw.parameterId) || raw.parameterId < 0 || raw.parameterId > 24) {
     return { ok: false, error: `Parameter ${index} has an invalid parameterId.` };
+  }
+  if (typeof raw.hasCurrent !== 'number' && typeof raw.hasCurrent !== 'boolean') {
+    return { ok: false, error: `Parameter ${raw.parameterId} hasCurrent must be numeric/boolean.` };
+  }
+  if (typeof raw.hasProposed !== 'number' && typeof raw.hasProposed !== 'boolean') {
+    return { ok: false, error: `Parameter ${raw.parameterId} hasProposed must be numeric/boolean.` };
   }
   const evidence = evidenceLabel(raw.evidence);
   const confidence = confidenceLabel(raw.confidence);
@@ -336,6 +359,17 @@ function validateParameter(raw: RecommendParameter, index: number): { ok: true; 
   if (hasProposed && !Number.isFinite(raw.proposedValue)) {
     return { ok: false, error: `Parameter ${raw.parameterId} proposed value is non-finite.` };
   }
+  if (hasProposed && (availability === 'evidence_insufficient' || availability === 'unsupported'
+    || availability === 'not_applicable' || availability === 'invalid_input')) {
+    return { ok: false, error: `Parameter ${raw.parameterId} proposes a value while availability is ${availability}.` };
+  }
+  if (availability === 'available' && evidence !== 'verified') {
+    return { ok: false, error: `Parameter ${raw.parameterId} is available without verified evidence.` };
+  }
+  if (typeof raw.unit !== 'string' || typeof raw.explanation !== 'string'
+    || typeof raw.expectedEffect !== 'string' || typeof raw.warning !== 'string') {
+    return { ok: false, error: `Parameter ${raw.parameterId} text fields must be strings.` };
+  }
   const missingEvidence = evidence === 'missing' || availability === 'evidence_insufficient'
     ? 'Verified game range or calibration evidence is missing for this parameter.'
     : '';
@@ -350,13 +384,13 @@ function validateParameter(raw: RecommendParameter, index: number): { ok: true; 
       parameterId: raw.parameterId,
       current: hasCurrent ? raw.currentValue : null,
       proposed: hasProposed ? raw.proposedValue : null,
-      unit: typeof raw.unit === 'string' ? raw.unit : '',
+      unit: raw.unit,
       evidence,
       confidence,
       availability,
-      explanation: typeof raw.explanation === 'string' ? raw.explanation : '',
-      expectedEffect: typeof raw.expectedEffect === 'string' ? raw.expectedEffect : '',
-      warning: typeof raw.warning === 'string' ? raw.warning : '',
+      explanation: raw.explanation,
+      expectedEffect: raw.expectedEffect,
+      warning: raw.warning,
       tradeOffs,
       missingEvidence,
       assumptions,
@@ -392,8 +426,8 @@ export function mapRecommendResult(raw: RecommendResult | null | undefined): Int
   }
 
   // success flag must agree with status.
-  if (raw.success && (status === 'error')) {
-    return errorView('error', 'native_error', 'Native response claimed success with an error status.');
+  if (raw.success && (status === 'error' || status === 'unavailable')) {
+    return errorView('error', 'native_error', `Native response claimed success with a ${status} status.`);
   }
   if (!raw.success && (status === 'success' || status === 'partial')) {
     return errorView('error', 'native_error', 'Native response reported failure with a success/partial status.');
@@ -417,30 +451,56 @@ export function mapRecommendResult(raw: RecommendResult | null | undefined): Int
     if (!Array.isArray(raw.parameters)) {
       return errorView('error', 'native_error', 'Native parameters payload is not an array.');
     }
+    const seen = new Set<number>();
     for (let i = 0; i < raw.parameters.length; i += 1) {
       const mapped = validateParameter(raw.parameters[i]!, i);
       if (!mapped.ok) return errorView('error', 'native_error', mapped.error);
+      if (seen.has(mapped.value.parameterId)) {
+        return errorView('error', 'native_error', `Duplicate parameterId ${mapped.value.parameterId}.`);
+      }
+      seen.add(mapped.value.parameterId);
       parameters.push(mapped.value);
     }
   }
 
-  const rangesVerified = Boolean(raw.rangesVerified);
-  const physicalAnalysisComplete = Boolean(raw.physicalAnalysisComplete);
+  // Do not coerce arbitrary values into booleans.
+  if (raw.rangesVerified !== undefined && raw.rangesVerified !== true && raw.rangesVerified !== false
+    && raw.rangesVerified !== 0 && raw.rangesVerified !== 1) {
+    return errorView('error', 'native_error', 'rangesVerified must be a boolean or 0/1.');
+  }
+  if (raw.physicalAnalysisComplete !== undefined && raw.physicalAnalysisComplete !== true && raw.physicalAnalysisComplete !== false
+    && raw.physicalAnalysisComplete !== 0 && raw.physicalAnalysisComplete !== 1) {
+    return errorView('error', 'native_error', 'physicalAnalysisComplete must be a boolean or 0/1.');
+  }
+  const rangesVerified = raw.rangesVerified === true || raw.rangesVerified === 1;
+  const claimedPhysicalComplete = raw.physicalAnalysisComplete === true || raw.physicalAnalysisComplete === 1;
+  const hasPhysicalNumeric = parameters.some(p => p.availability === 'physical_only' && p.proposed !== null);
+  const physicalAnalysisComplete = claimedPhysicalComplete && hasPhysicalNumeric;
+  if (Array.isArray(raw.warnings) && !raw.warnings.every(w => typeof w === 'string')) {
+    return errorView('error', 'native_error', 'warnings must be an array of strings.');
+  }
   const warnings = Array.isArray(raw.warnings) ? raw.warnings.filter(w => typeof w === 'string') : [];
-  const classification = deriveClassification(status, rangesVerified, parameters);
+  if (rangesVerified === false) {
+    const verifiedAvailable = parameters.some(p => p.availability === 'available' && p.evidence === 'verified');
+    if (verifiedAvailable) {
+      return errorView('error', 'native_error', 'Verified available parameters cannot appear when rangesVerified is false.');
+    }
+  }
+  const derived = deriveClassification(status, rangesVerified, parameters, physicalAnalysisComplete);
 
-  // ok is true only when the engine filled a usable analysis result (success or partial).
-  // Unavailable / unsupported / invalid / error never report ok:true.
-  const ok = status === 'success' || status === 'partial';
+  // ok is true only for usable analysis with consistent classification.
+  const ok = (status === 'success' || status === 'partial')
+    && (derived.classification === 'verified_game_recommendation' || derived.classification === 'physical_analysis_only');
 
-  if (ok && !physicalAnalysisComplete && parameters.length === 0 && !raw.summary) {
+  if ((status === 'success' || status === 'partial') && parameters.length === 0 && !raw.summary) {
     return errorView('error', 'native_error', 'Native response marked success/partial without analysis content.');
   }
 
   return {
     ok,
-    status,
-    classification,
+    status: ok ? status : (status === 'partial' ? 'unavailable' : status),
+    classification: derived.classification,
+    classificationReason: derived.reason,
     summary: typeof raw.summary === 'string' ? raw.summary : '',
     rejectionReason: typeof raw.rejectionReason === 'string' ? raw.rejectionReason : '',
     rangesVerified,
@@ -448,7 +508,7 @@ export function mapRecommendResult(raw: RecommendResult | null | undefined): Int
     warnings,
     parameters,
     engineVersion: typeof raw.engineVersion === 'string' ? raw.engineVersion : undefined,
-    error: ok ? undefined : (raw.error || raw.rejectionReason || undefined),
+    error: ok ? undefined : (raw.error || raw.rejectionReason || derived.reason),
   };
 }
 
@@ -548,6 +608,7 @@ export function buildIntelligenceSnapshot(input: {
     calculatedAt: input.calculatedAt,
     status: input.view.status,
     classification: input.view.classification,
+    classificationReason: input.view.classificationReason,
     rangesVerified: input.view.rangesVerified,
     physicalAnalysisComplete: input.view.physicalAnalysisComplete,
     summary: input.view.summary,
@@ -601,6 +662,7 @@ export type IntelligenceSnapshot = {
   calculatedAt: number;
   status: IntelligenceView['status'];
   classification: RecommendationClassification;
+  classificationReason?: string;
   rangesVerified: boolean;
   physicalAnalysisComplete: boolean;
   summary: string;

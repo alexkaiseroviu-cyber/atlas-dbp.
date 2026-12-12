@@ -33,6 +33,10 @@ Identity (`make`, `model`) is required by the editor. Other specifications may b
 - `engine_verified` — verified native compose / verified game recommendation
 - `physical_analysis` — Phase 5 intelligence snapshot that is physical SI analysis, not a verified Forza recommendation
 
+### Intelligence snapshot schema (v1)
+
+`intelligenceSnapshot` (optional on setups) stores engine provenance: vehicle/build/game ids, discipline label + engine id, engine/ABI versions, calculation timestamp, status, classification (+ optional `classificationReason`), rangesVerified, physicalAnalysisComplete, summary, warnings, assumptions (including optional-input provenance), and per-parameter current/proposed/evidence/confidence/availability fields. Unknown or malformed snapshots are rejected by `normalizeIntelligenceSnapshot` without discarding the rest of a valid setup during migration.
+
 `engineValues`, when present, is a separate numeric map from the native engine and is not mixed into `values`.
 
 `intelligenceSnapshot`, when present, is a versioned Phase 5 provenance object (`schemaVersion: 1`) carrying game, vehicle/build ids, discipline label + engine discipline id, engine/ABI versions, calculation timestamp, classification/status, assumptions, warnings, and per-parameter evidence/confidence/availability/units. Legacy setups without this field remain valid.

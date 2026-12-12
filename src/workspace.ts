@@ -42,6 +42,7 @@ export type StoredIntelligenceSnapshot = {
   calculatedAt: number;
   status: string;
   classification: string;
+  classificationReason?: string;
   rangesVerified: boolean;
   physicalAnalysisComplete: boolean;
   summary: string;
@@ -266,6 +267,7 @@ export function normalizeIntelligenceSnapshot(value: unknown): StoredIntelligenc
     calculatedAt: value.calculatedAt,
     status: value.status,
     classification: value.classification,
+    classificationReason: typeof value.classificationReason === 'string' ? value.classificationReason : undefined,
     rangesVerified: Boolean(value.rangesVerified),
     physicalAnalysisComplete: Boolean(value.physicalAnalysisComplete),
     summary: typeof value.summary === 'string' ? value.summary : '',

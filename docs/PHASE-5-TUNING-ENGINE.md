@@ -51,7 +51,11 @@ Every Tune organization label maps through an **exhaustive** table (`UI_DISCIPLI
 
 ## Snapshot provenance
 
-Intelligence snapshots use a versioned `intelligenceSnapshot` (schemaVersion 1) carrying game, vehicle/build ids, discipline label + engine id, engine/ABI versions, timestamp, assumptions, and per-parameter evidence/confidence/availability. Top-level setup evidence is `physical_analysis` (or `engine_verified` only when classification is a verified game recommendation). Typed `values` are never overwritten.
+Intelligence snapshots use a versioned `intelligenceSnapshot` (schemaVersion 1) carrying game, vehicle/build ids, discipline label + engine id, engine/ABI versions, timestamp, assumptions (including input provenance), classification reason, and per-parameter evidence/confidence/availability. Top-level setup evidence is `physical_analysis` (or `engine_verified` only when classification is a verified game recommendation). Typed `values` are never overwritten.
+
+Optional Tune workstation fields (CG height, target speed, redline, gear count) default to blank. Blank is not treated as a verified vehicle specification. Gear count `0` (or blank in the UI) means “use the engine’s documented default of 6”; values outside `{0} ∪ [2,8]` are rejected.
+
+Recommendation classification requires actual findings: a `partial` native status alone never establishes useful physical analysis. `ok` is true only for `verified_game_recommendation` or `physical_analysis_only` with numeric physical findings.
 
 Legacy setups without snapshots continue to load as `user_entered`.
 

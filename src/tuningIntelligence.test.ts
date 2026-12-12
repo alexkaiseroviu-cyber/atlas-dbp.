@@ -112,6 +112,7 @@ const partial = mapRecommendResult({
 assert.equal(partial.ok, true);
 assert.equal(partial.status, 'partial');
 assert.equal(partial.classification, 'physical_analysis_only');
+assert.match(partial.classificationReason, /physical SI findings/i);
 assert.equal(partial.parameters.length, 2);
 assert.equal(partial.parameters[0].id, 'spring_front');
 assert.equal(partial.parameters[0].evidence, 'unverified');
@@ -160,7 +161,7 @@ assert.equal(unavailableStatus.ok, false);
 assert.equal(unavailableStatus.status, 'unavailable');
 assert.equal(unavailableStatus.classification, 'evidence_insufficient');
 
-// Bridge contract: success must agree with status (legacy success:true + unavailable is still rejected as not-ok).
+// Bridge contract: success must agree with status (legacy success:true + unavailable is a native_error).
 const legacyUnavailable = mapRecommendResult({
   success: true,
   status: 2,
@@ -170,7 +171,69 @@ const legacyUnavailable = mapRecommendResult({
   parameters: [],
 });
 assert.equal(legacyUnavailable.ok, false);
-assert.equal(legacyUnavailable.status, 'unavailable');
+assert.equal(legacyUnavailable.classification, 'native_error');
+
+const partialWithoutFindings = mapRecommendResult({
+  success: true,
+  status: 1,
+  rangesVerified: false,
+  physicalAnalysisComplete: true,
+  summary: 'Partial without physical findings',
+  parameters: [{
+    parameterId: 4, currentValue: 0, proposedValue: 0, hasCurrent: 0, hasProposed: 0,
+    evidence: 0, confidence: 0, availability: 2, unit: '', explanation: 'gated', expectedEffect: '', warning: '',
+  }],
+});
+assert.equal(partialWithoutFindings.ok, false);
+assert.equal(partialWithoutFindings.classification, 'evidence_insufficient');
+assert.match(partialWithoutFindings.classificationReason, /without valid physical/i);
+
+const duplicateIds = mapRecommendResult({
+  success: true,
+  status: 1,
+  physicalAnalysisComplete: true,
+  parameters: [
+    { parameterId: 2, currentValue: 1, proposedValue: 2, hasCurrent: 1, hasProposed: 1, evidence: 4, confidence: 2, availability: 1, unit: 'N/m', explanation: '', expectedEffect: '', warning: '' },
+    { parameterId: 2, currentValue: 1, proposedValue: 3, hasCurrent: 1, hasProposed: 1, evidence: 4, confidence: 2, availability: 1, unit: 'N/m', explanation: '', expectedEffect: '', warning: '' },
+  ],
+});
+assert.equal(duplicateIds.ok, false);
+assert.match(duplicateIds.error || '', /Duplicate parameterId/);
+
+const proposedWhileGated = mapRecommendResult({
+  success: true,
+  status: 1,
+  physicalAnalysisComplete: true,
+  parameters: [{
+    parameterId: 4, currentValue: 0, proposedValue: 12, hasCurrent: 0, hasProposed: 1,
+    evidence: 0, confidence: 0, availability: 2, unit: 'mm', explanation: '', expectedEffect: '', warning: '',
+  }],
+});
+assert.equal(proposedWhileGated.ok, false);
+
+const coercedBool = mapRecommendResult({
+  success: true,
+  status: 1,
+  rangesVerified: 'yes' as unknown as boolean,
+  physicalAnalysisComplete: true,
+  parameters: [],
+  summary: 'bad bool',
+});
+assert.equal(coercedBool.ok, false);
+
+const fixtureOnly = mapRecommendResult({
+  success: true,
+  status: 1,
+  rangesVerified: false,
+  physicalAnalysisComplete: false,
+  summary: 'Fixture path',
+  parameters: [{
+    parameterId: 0, currentValue: 0, proposedValue: 0, hasCurrent: 0, hasProposed: 0,
+    evidence: 1, confidence: 1, availability: 2, unit: 'psi', explanation: 'fixture', expectedEffect: '', warning: 'unconfirmed',
+  }],
+});
+assert.equal(fixtureOnly.ok, false);
+assert.equal(fixtureOnly.classification, 'fixture_only');
 
 assert.equal(evidenceLabel(2), 'verified');
 assert.equal(evidenceLabel(99), null);
@@ -193,6 +256,7 @@ const snapshot = buildIntelligenceSnapshot({
 });
 assert.equal(snapshot.schemaVersion, 1);
 assert.equal(snapshot.classification, 'physical_analysis_only');
+assert.match(snapshot.classificationReason || '', /physical SI findings/i);
 assert.equal(snapshot.parameters.length, 2);
 assert.equal(snapshot.parameters[0].evidence, 'unverified');
 const values = engineValuesFromSnapshot(snapshot);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView,
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
@@ -13,7 +13,14 @@ import {
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
-import { EMPTY_VEHICLE_CATALOG, importVehicleCatalog, searchVehicleCatalog, type VehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
+import { EMPTY_VEHICLE_CATALOG, searchVehicleCatalog, type VehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
+import {
+  initialCatalogLifecycle,
+  importCatalogDocument,
+  persistCatalogLifecycle,
+  restoreCatalogLifecycle,
+  type CatalogLifecycle,
+} from './src/catalogPersistence';
 import { validateTuningRequest } from './src/domain';
 import { inspectImportedDashPacketHex, LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
@@ -75,7 +82,6 @@ const PARAMS: Record<string, string[]> = {
   Differential: ['Front acceleration', 'Front deceleration', 'Rear acceleration', 'Rear deceleration'],
 };
 const PARSER = telemetryParserStatus();
-const VEHICLE_CATALOG_STORAGE_KEY = '@atlas-dbp/vehicle-catalog/v1';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const cloneValues = (): TuneValues => ({});
 function parsePhysicalNumber(value: string, field: string): number {
@@ -260,10 +266,12 @@ export default function App() {
   const [garageGame, setGarageGame] = useState('All');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogGame, setCatalogGame] = useState<VehicleGameId>('FH5');
+  const [catalogLifecycle, setCatalogLifecycle] = useState<CatalogLifecycle>(() => initialCatalogLifecycle());
   const [vehicleCatalog, setVehicleCatalog] = useState<VehicleCatalog>(EMPTY_VEHICLE_CATALOG);
-  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalogImportText, setCatalogImportText] = useState('');
   const [catalogImportError, setCatalogImportError] = useState('');
+  const intelligenceBusyRef = useRef(false);
+  const intelligenceRequestIdRef = useRef(0);
   const [draftUnits, setDraftUnits] = useState<UnitSystem>('Metric');
   const [draftUnitsConfirmed, setDraftUnitsConfirmed] = useState(true);
   const [setupQuery, setSetupQuery] = useState('');
@@ -303,8 +311,9 @@ export default function App() {
   const [intelligenceBusy, setIntelligenceBusy] = useState(false);
   const [engineDisciplineId, setEngineDisciplineId] = useState(1);
   const [cgHeightInput, setCgHeightInput] = useState('');
-  const [targetSpeedInput, setTargetSpeedInput] = useState('250');
-  const [redlineInput, setRedlineInput] = useState('7500');
+  const [targetSpeedInput, setTargetSpeedInput] = useState('');
+  const [redlineInput, setRedlineInput] = useState('');
+  const [gearCountInput, setGearCountInput] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -336,39 +345,30 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    AsyncStorage.getItem(VEHICLE_CATALOG_STORAGE_KEY).then(savedCatalog => {
-      if (!alive || !savedCatalog) return;
-      try {
-        const parsedCatalog: unknown = JSON.parse(savedCatalog);
-        if (!parsedCatalog || typeof parsedCatalog !== 'object' || Array.isArray(parsedCatalog)) {
-          setRecoveryMessage('The saved vehicle catalog has an invalid document shape and was not loaded.');
-          return;
-        }
-        const candidate = parsedCatalog as Partial<VehicleCatalog>;
-        if (candidate.schemaVersion !== 1 || !Array.isArray(candidate.records) || !Array.isArray(candidate.sources)) {
-          setRecoveryMessage('The saved vehicle catalog has an unsupported schema and was not loaded.');
-          return;
-        }
-        const validated = importVehicleCatalog(EMPTY_VEHICLE_CATALOG, candidate.records, candidate.sources);
-        if (validated.committed) setVehicleCatalog(validated.catalog);
-        else setRecoveryMessage('The saved vehicle catalog failed validation and was not loaded. Existing catalog data was not overwritten.');
-      } catch {
-        setRecoveryMessage('The saved vehicle catalog could not be parsed and was not loaded.');
-      }
-    }).catch(() => {
-      if (alive) setRecoveryMessage('The saved vehicle catalog could not be read from local storage.');
-    }).finally(() => {
-      if (alive) setCatalogLoaded(true);
+    restoreCatalogLifecycle(AsyncStorage).then(lifecycle => {
+      if (!alive) return;
+      setCatalogLifecycle(lifecycle);
+      setVehicleCatalog(lifecycle.catalog);
+      if (lifecycle.message) setRecoveryMessage(lifecycle.message);
     });
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => () => {
+    intelligenceRequestIdRef.current += 1;
+    intelligenceBusyRef.current = false;
+  }, []);
+
   useEffect(() => {
-    if (!catalogLoaded) return;
-    AsyncStorage.setItem(VEHICLE_CATALOG_STORAGE_KEY, JSON.stringify(vehicleCatalog)).catch(error =>
-      Alert.alert('Catalog storage warning', 'The vehicle catalog could not be saved locally: ' + (error instanceof Error ? error.message : 'storage error')),
-    );
-  }, [catalogLoaded, vehicleCatalog]);
+    if (!catalogLifecycle.persistenceEnabled) return;
+    if (catalogLifecycle.status !== 'ready' && catalogLifecycle.status !== 'empty') return;
+    const generation = catalogLifecycle.generation;
+    persistCatalogLifecycle(AsyncStorage, catalogLifecycle, vehicleCatalog, generation).then(result => {
+      if (!result.ok && result.reason !== 'Stale catalog generation; persist skipped.') {
+        Alert.alert('Catalog storage warning', 'The vehicle catalog could not be saved locally: ' + result.reason);
+      }
+    });
+  }, [catalogLifecycle, vehicleCatalog]);
 
   const vehicle = vehicles.find(item => item.id === selectedVehicleId) || vehicles[0] || EMPTY_VEHICLE;
   const hasVehicle = vehicles.some(item => item.id === vehicle.id);
@@ -408,6 +408,10 @@ export default function App() {
     ...current, builds: current.builds.map(item => item.id === activeBuild(current).id ? { ...item, ...patch, updatedAt: Date.now() } : item),
   }));
   const selectVehicle = (id: string, keepDraft = false) => {
+    intelligenceRequestIdRef.current += 1;
+    intelligenceBusyRef.current = false;
+    setIntelligenceBusy(false);
+    setIntelligence(null);
     setSelectedVehicleId(id);
     if (!keepDraft) { setActiveTuneId(null); setManualInputs({}); setValues(cloneValues()); setEngineSolution(null); setEngineMode(null); }
   };
@@ -606,7 +610,7 @@ export default function App() {
     } finally { setEngineBusy(false); }
   };
   const runTuningIntelligence = async () => {
-    if (intelligenceBusy) return;
+    if (intelligenceBusyRef.current) return;
     if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) {
       Alert.alert('Vehicle required', 'Select a user-entered vehicle with complete physical specifications.');
       return;
@@ -622,6 +626,17 @@ export default function App() {
       Alert.alert('Unsupported discipline', disciplineCheck.error);
       return;
     }
+    const cg = cgHeightInput.trim() ? Number(cgHeightInput) : null;
+    const speed = targetSpeedInput.trim() ? Number(targetSpeedInput) : null;
+    const redline = redlineInput.trim() ? Number(redlineInput) : null;
+    const gears = gearCountInput.trim() ? Number(gearCountInput) : null;
+    if (cgHeightInput.trim() && !Number.isFinite(cg)) { Alert.alert('Invalid CG height', 'CG height must be a finite number in meters, or left blank.'); return; }
+    if (targetSpeedInput.trim() && !Number.isFinite(speed)) { Alert.alert('Invalid target speed', 'Target speed must be a finite number in kph, or left blank.'); return; }
+    if (redlineInput.trim() && !Number.isFinite(redline)) { Alert.alert('Invalid redline', 'Redline must be a finite RPM value, or left blank.'); return; }
+    if (gearCountInput.trim() && (!Number.isInteger(gears) || (gears !== 0 && (gears! < 2 || gears! > 8)))) {
+      Alert.alert('Invalid gear count', 'Gear count must be blank (engine default 6), 0, or an integer from 2 to 8.');
+      return;
+    }
     try {
       const input = toEngineVehicleInput({
         mass: parsePhysicalNumber(vehicle.weight, 'weight'), frontWeightPercent: parsePhysicalNumber(vehicle.front, 'Front weight distribution'),
@@ -629,11 +644,10 @@ export default function App() {
         tireDiameter: parsePhysicalNumber(vehicle.tireDiameter, 'Tire diameter'), drivetrain: vehicle.drivetrain,
         adjustableAero: vehicle.adjustableAero === true, power: parsePhysicalNumber(vehicle.power, 'Power'), torque: parsePhysicalNumber(vehicle.torque, 'Torque'),
       }, vehicle.physicalInputUnits);
-      const cg = cgHeightInput.trim() ? Number(cgHeightInput) : null;
-      const speed = targetSpeedInput.trim() ? Number(targetSpeedInput) : null;
-      const redline = redlineInput.trim() ? Number(redlineInput) : null;
+      intelligenceBusyRef.current = true;
       setIntelligenceBusy(true);
       setIntelligence(null);
+      const requestId = ++intelligenceRequestIdRef.current;
       const result = await requestTuningIntelligence({
         game: gameId,
         discipline: disciplineCheck.id,
@@ -641,20 +655,24 @@ export default function App() {
         cgHeightM: cg !== null && Number.isFinite(cg) ? cg : null,
         targetSpeedKph: speed !== null && Number.isFinite(speed) ? speed : null,
         redlineRpm: redline !== null && Number.isFinite(redline) ? redline : null,
-        gearCount: 6,
+        gearCount: gears !== null && Number.isFinite(gears) ? gears : 0,
         upgradeCompatibility: 0,
         requireVerifiedSliders: true,
       });
+      if (requestId !== intelligenceRequestIdRef.current) return;
       setIntelligence(result);
       if (!result.ok) {
         const title = result.status === 'invalid_request' ? 'Invalid request'
           : result.status === 'unavailable' ? 'Evidence insufficient'
             : 'Tuning intelligence unavailable';
-        Alert.alert(title, result.error || result.rejectionReason || 'Request failed.');
+        Alert.alert(title, result.error || result.rejectionReason || result.classificationReason || 'Request failed.');
       }
     } catch (error) {
       Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
-    } finally { setIntelligenceBusy(false); }
+    } finally {
+      intelligenceBusyRef.current = false;
+      setIntelligenceBusy(false);
+    }
   };
   const buildProvisionalInput = () => {
     if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) return null;
@@ -822,27 +840,41 @@ export default function App() {
     let parsed: unknown;
     try { parsed = JSON.parse(catalogImportText); }
     catch { setCatalogImportError('The catalog text is not valid JSON.'); return; }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      setCatalogImportError('Catalog import must be a JSON object with schemaVersion, sources, and records.');
+    const applied = importCatalogDocument(catalogLifecycle, vehicleCatalog, parsed);
+    if (!applied.ok) {
+      setCatalogImportError(applied.error);
       return;
     }
-    const input = parsed as Partial<VehicleCatalog>;
-    if (input.schemaVersion !== 1 || !Array.isArray(input.sources) || !Array.isArray(input.records)) {
-      setCatalogImportError('Expected schemaVersion 1 with sources and records arrays.');
-      return;
-    }
-    const report = importVehicleCatalog(vehicleCatalog, input.records, input.sources);
-    if (!report.committed) {
-      const details = report.issues.map(issue => issue.message).concat(
-        report.duplicateCandidates.map(item => 'Duplicate identity: ' + item.candidateId + ' matches ' + item.existingId + '.'),
-      );
-      setCatalogImportError(details.slice(0, 8).join(' ') || 'Catalog import was rejected. No records were changed.');
-      return;
-    }
-    setVehicleCatalog(report.catalog);
+    setCatalogLifecycle(applied.lifecycle);
+    setVehicleCatalog(applied.lifecycle.catalog);
     setCatalogImportText('');
     setCatalogImportError('');
+    const report = applied.report;
     Alert.alert('Catalog imported', report.acceptedCount + ' record(s) added. ' + report.conflicts.length + ' conflicted record(s) were preserved for review; ' + report.reviewRequired.length + ' record(s) need review. The Garage was not modified.');
+  };
+
+  const recoverCatalogFromPreserved = () => {
+    if (!catalogLifecycle.preservedRaw) {
+      Alert.alert('No preserved catalog', 'There is no preserved catalog payload available for recovery.');
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(catalogLifecycle.preservedRaw);
+      const recoveryLifecycle: CatalogLifecycle = {
+        ...catalogLifecycle,
+        status: catalogLifecycle.status === 'loading' ? 'failed' : catalogLifecycle.status,
+      };
+      const applied = importCatalogDocument(recoveryLifecycle, EMPTY_VEHICLE_CATALOG, parsed);
+      if (!applied.ok) {
+        setRecoveryMessage(applied.error);
+        return;
+      }
+      setCatalogLifecycle(applied.lifecycle);
+      setVehicleCatalog(applied.lifecycle.catalog);
+      setRecoveryMessage('Recovered the preserved vehicle catalog into the active catalog.');
+    } catch {
+      setRecoveryMessage('The preserved vehicle catalog could not be parsed for recovery.');
+    }
   };
 
   const resetWorkspace = () => Alert.alert('Erase local workspace?', 'This deletes vehicles, builds, setups, user-entered lap notes, and preferences stored by ATLAS on this device.', [
@@ -923,7 +955,16 @@ export default function App() {
           {record.notes.map((note, index) => <AppText key={record.id + '-note-' + index} style={styles.smallMuted}>{note}</AppText>)}
         </View>
       </Card>)}
-      <Card><Label>Offline catalog import · schema 1</Label><AppText style={styles.smallMuted}>Paste a JSON catalog containing sources and records. Imports are validated atomically and stored locally, separately from Garage profiles. Duplicate identities reject the batch; conflicted records remain marked for review.</AppText><TextInput accessibilityLabel="Offline vehicle catalog JSON" value={catalogImportText} onChangeText={setCatalogImportText} multiline placeholder="Paste catalog JSON" placeholderTextColor={palette.muted} style={[styles.input, styles.exportBox]} /><Button title="VALIDATE AND IMPORT CATALOG" variant="primary" disabled={!catalogLoaded || !catalogImportText.trim()} onPress={importOfflineCatalog} />{catalogImportError ? <Notice>{catalogImportError}</Notice> : null}<AppText style={styles.micro}>{vehicleCatalog.records.length} locally stored record(s) · {vehicleCatalog.sources.length} source(s) · offline</AppText></Card>
+      <Card><Label>Offline catalog import · schema 1</Label>
+        <AppText style={styles.smallMuted}>Paste a JSON catalog containing sources and records. Imports are validated atomically and stored locally, separately from Garage profiles. Duplicate identities reject the batch; conflicted records remain marked for review.</AppText>
+        <AppText style={styles.micro}>Restore status: {catalogLifecycle.status} · persistence {catalogLifecycle.persistenceEnabled ? 'enabled' : 'blocked'}</AppText>
+        {catalogLifecycle.message ? <Notice>{catalogLifecycle.message}</Notice> : null}
+        {catalogLifecycle.preservedRaw ? <Button title="RECOVER PRESERVED CATALOG" onPress={recoverCatalogFromPreserved} /> : null}
+        <TextInput accessibilityLabel="Offline vehicle catalog JSON" value={catalogImportText} onChangeText={setCatalogImportText} multiline placeholder="Paste catalog JSON" placeholderTextColor={palette.muted} style={[styles.input, styles.exportBox]} />
+        <Button title="VALIDATE AND IMPORT CATALOG" variant="primary" disabled={catalogLifecycle.status === 'loading' || !catalogImportText.trim()} onPress={importOfflineCatalog} />
+        {catalogImportError ? <Notice>{catalogImportError}</Notice> : null}
+        <AppText style={styles.micro}>{vehicleCatalog.records.length} locally stored record(s) · {vehicleCatalog.sources.length} source(s) · offline</AppText>
+      </Card>
 
       <SectionTitle title="Filter" trailing={`${visibleVehicles.length} SHOWN`} />
       <TextInput accessibilityLabel="Search vehicles" value={garageQuery} onChangeText={setGarageQuery} placeholder="Search make, model, year, PI, drivetrain" placeholderTextColor={palette.muted} style={styles.input} />
@@ -1015,16 +1056,20 @@ export default function App() {
         </Card>
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Tuning intelligence</AppText><AppText style={styles.pillTag}>ABI v3</AppText></View>
           <Notice>PHASE 5 PIPELINE · Physical SI analysis runs locally. Game-slider recommendations stay evidence-gated until verified ranges exist. Missing evidence is reported, never invented. Physical analysis is never labeled as a verified game recommendation.</Notice>
-          <Label>Optional CG height (m) · required for brake load-transfer</Label>
-          <TextInput accessibilityLabel="CG height meters" value={cgHeightInput} onChangeText={setCgHeightInput} placeholder="e.g. 0.52" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
-          <Label>Target speed (kph) · gearing / aero analysis</Label>
-          <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="250" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
-          <Label>Redline (rpm)</Label>
-          <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="7500" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Notice>OPTIONAL ASSUMPTIONS · Leave blank when unknown. Blank fields are not treated as verified vehicle specifications. The engine may apply its own documented defaults only when an optional field is omitted.</Notice>
+          <Label>Optional CG height (m) · user-entered assumption · required for brake load-transfer</Label>
+          <TextInput accessibilityLabel="CG height meters" value={cgHeightInput} onChangeText={setCgHeightInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional target speed (kph) · user-entered assumption · gearing / aero</Label>
+          <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional redline (rpm) · user-entered assumption</Label>
+          <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional gear count · blank uses engine default (6); enter 0–8 explicitly if known</Label>
+          <TextInput accessibilityLabel="Gear count" value={gearCountInput} onChangeText={setGearCountInput} placeholder="leave blank for engine default" placeholderTextColor={palette.muted} keyboardType="number-pad" style={styles.input} />
           <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST RECOMMENDATIONS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
           {intelligence ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>Status: {intelligence.status} · classification: {intelligence.classification}</AppText>
             <AppText style={styles.smallMuted}>Ranges verified: {intelligence.rangesVerified ? 'yes' : 'no'} · physical analysis: {intelligence.physicalAnalysisComplete ? 'complete' : 'incomplete'}</AppText>
+            {intelligence.classificationReason ? <AppText style={styles.micro}>{intelligence.classificationReason}</AppText> : null}
             <AppText style={styles.smallMuted}>{intelligence.summary || intelligence.error || intelligence.rejectionReason}</AppText>
             {intelligence.classification === 'physical_analysis_only' ? <Notice>PHYSICAL ANALYSIS ONLY · These results are SI engineering calculations, not verified Forza slider recommendations.</Notice> : null}
             {intelligence.classification === 'evidence_insufficient' ? <Notice>EVIDENCE INSUFFICIENT · Actionable game recommendations are blocked until verified ranges exist.</Notice> : null}
@@ -1068,8 +1113,14 @@ export default function App() {
                   cg_height_m: cgHeightInput.trim() || null,
                   target_speed_kph: targetSpeedInput.trim() || null,
                   redline_rpm: redlineInput.trim() || null,
+                  gear_count: gearCountInput.trim() || null,
+                  cg_height_m_provenance: cgHeightInput.trim() ? 'user_entered' : 'unset',
+                  target_speed_kph_provenance: targetSpeedInput.trim() ? 'user_entered' : 'unset',
+                  redline_rpm_provenance: redlineInput.trim() ? 'user_entered' : 'unset',
+                  gear_count_provenance: gearCountInput.trim() ? 'user_entered' : 'engine_default_when_zero',
                   require_verified_sliders: true,
                   classification: intelligence.classification,
+                  classification_reason: intelligence.classificationReason || null,
                 },
                 calculatedAt: now,
                 engineVersion: intelligence.engineVersion || ENGINE_SOURCE_VERSION,
