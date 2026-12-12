@@ -278,6 +278,44 @@ void tire_pressure_is_load_index_not_slider() {
   CHECK(out.size() >= 2);
   CHECK(out[0].unit.find("load_index") != std::string::npos);
   CHECK(out[0].availability == atlas::tuning::Availability::PhysicalOnly);
+  CHECK(!out[0].has_proposed);
+  CHECK(!out[1].has_proposed);
+}
+
+void gearing_rejects_silent_torque_and_invalid_gear_count_and_does_not_propose_final_drive() {
+  std::string e;
+  auto v = sample_vehicle();
+  v.torque_nm = 0.0;
+  atlas::m2::ChassisState chassis{};
+  CHECK(atlas::m2::build_chassis(v, 0.5, true, chassis, e));
+  atlas::tuning::DomainContext ctx{};
+  ctx.chassis = chassis;
+  ctx.discipline = atlas::tuning::Discipline::Drag;
+  ctx.profile = atlas::tuning::discipline_profile(ctx.discipline);
+  ctx.has_redline = true;
+  ctx.redline_rpm = 7500;
+  ctx.has_target_speed = true;
+  ctx.target_speed_kph = 280;
+  ctx.requested_gear_count = 6;
+  std::vector<atlas::tuning::DomainFinding> out;
+  CHECK(atlas::tuning::analyze_gearing(ctx, out, e));
+  CHECK(!out.empty());
+  CHECK(out[0].availability == atlas::tuning::Availability::EvidenceInsufficient);
+  CHECK(!out[0].has_proposed);
+
+  out.clear();
+  v.torque_nm = 450.0;
+  CHECK(atlas::m2::build_chassis(v, 0.5, true, chassis, e));
+  ctx.chassis = chassis;
+  ctx.requested_gear_count = 99;
+  CHECK(atlas::tuning::analyze_gearing(ctx, out, e));
+  CHECK(out[0].availability == atlas::tuning::Availability::InvalidInput);
+
+  out.clear();
+  ctx.requested_gear_count = 6;
+  CHECK(atlas::tuning::analyze_gearing(ctx, out, e));
+  CHECK(out[0].availability == atlas::tuning::Availability::EvidenceInsufficient);
+  CHECK(!out[0].has_proposed);
 }
 
 }  // namespace
@@ -296,5 +334,6 @@ int main() {
   brake_share_equation_and_rejects_missing_cg();
   damping_rejects_fixture_scale_baseline_without_silent_kn_conversion();
   tire_pressure_is_load_index_not_slider();
+  gearing_rejects_silent_torque_and_invalid_gear_count_and_does_not_propose_final_drive();
   return atlas_test::finish("tuning_intelligence_tests");
 }

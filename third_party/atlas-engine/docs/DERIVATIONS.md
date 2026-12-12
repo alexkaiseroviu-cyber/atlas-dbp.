@@ -31,13 +31,18 @@ Physical relationships used by the recommendation pipeline (SI units):
 | Quantity | Formula | Evidence |
 |---|---|---|
 | Ride frequency | `f = (1/(2π)) √(k/m)` | Textbook; target `f` by discipline is an engineering heuristic, not a game value |
-| Spring rate target | `k = m (2π f)²` | SI N/m from heuristic `f`; **not** a Forza spring slider |
+| Spring rate target | `k = m (2π f)²` | SI N/m from heuristic `f`; assumes equal L/R split, motion ratio = 1, no unsprung mass; **not** a Forza spring slider |
 | Critical damping | `c_c = 2 √(k m)` | Textbook |
-| Damping split | `c_bump = ζ · 0.35 · c_c`, `c_reb = ζ · 0.65 · c_c` | ζ and split are engineering heuristics; SI N·s/m only |
-| Brake front share | `ff + (a/g)(h/L)` | Requires caller-supplied CG height; **no silent assumed CG** |
-| Dynamic pressure | `q = ½ ρ v²` with ρ = 1.225 | Standard air; Cl/A are **not** invented |
-| Tire load index | `W_corner / track` | Physical N/m index; **not** a cold-pressure recommendation |
-| Spring roll stiffness share | relative `k · track² / 2` | Relative balance only; fixture/game spring scales are not silently converted kN→N |
+| Damping split | `c_bump = ζ_total · 0.35 · c_c`, `c_reb = ζ_total · 0.65 · c_c` | ζ_total by discipline: circuit/road 0.35, off-road/rally/cross-country 0.25, else 0.30; SI N·s/m only |
+| Brake front share | `ff + (a/g)(h/L)` | Requires caller-supplied CG height; **no silent assumed CG**; domain default modeled `a/g` = 1.0 (circuit/road) or 0.8 (else) |
+| Dynamic pressure | `q = ½ ρ v²` with ρ = 1.225 | Standard air; Cl/A are **not** invented; `q` is diagnostic only (not proposed as aero slider) |
+| Tire load index | `W_corner / track` | Physical N/m diagnostic; **not** proposed as cold pressure |
+| Spring roll stiffness share | relative `k · track² / 2` | Relative diagnostic only; not proposed as ARB slider; fixture/game spring scales are not silently converted kN→N |
+| Corner weights | axle × 0.5 | Equal left/right assumption (no cross-weight input) |
+
+Discipline ride-frequency heuristics (Hz front/rear): circuit 2.0/2.15, road 1.7/1.85, street 1.45/1.55, drag 1.3/1.6, drift 1.6/1.5, off-road/cross-country/rally 1.2/1.25, speed 1.5/1.6, default 1.4/1.5.
+
+Gearing domain: gear_count `0→6`, other out-of-range rejected; torque ≤ 0 rejected (no silent `1.0`); legacy final-drive/ratio solver constants are **not** proposed as tune values. Kinematic traction/power-band flags use thresholds torque>500 N·m & overall[0]>12, and 1st-gear redline speed < 0.15·target.
 
 Game-slider mapping remains evidence-gated. Legacy Grip-Street / gearing / aero constants below stay unsupported.
 Damping analysis accepts baseline spring rates only when they are already plausible SI N/m (>1000); otherwise it derives SI targets from ride-frequency heuristics rather than inventing a unit conversion.

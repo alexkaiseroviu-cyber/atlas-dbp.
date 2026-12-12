@@ -1,6 +1,7 @@
 #include "recommend.hpp"
 #include "../m13_game_adapters/adapter.hpp"
 #include "fp_env.hpp"
+#include <cmath>
 
 namespace atlas::tuning {
 namespace {
@@ -34,6 +35,11 @@ bool recommend(const RecommendRequest& request, RecommendResponse& response, std
   }
 
   // 4-5. Build / upgrade compatibility
+  if (request.upgrade_compatibility < 0 || request.upgrade_compatibility > 2) {
+    error = "invalid upgrade_compatibility (expected 0, 1, or 2)";
+    response.rejection_reason = error;
+    return false;
+  }
   if (request.upgrade_compatibility == 2) {
     error = "build contains verified incompatible upgrade";
     response.rejection_reason = error;
@@ -113,7 +119,7 @@ bool recommend(const RecommendRequest& request, RecommendResponse& response, std
   // 13. Attach confidence / provenance — already set per finding.
   // When require_verified_game_sliders and ranges are not verified, demote Available game-mapped
   // findings (none currently claim Available without verification).
-  int physical = 0;
+  int physical_numeric = 0;
   int insufficient = 0;
   int available = 0;
   for (auto& f : findings) {
@@ -125,19 +131,19 @@ bool recommend(const RecommendRequest& request, RecommendResponse& response, std
         f.warning = "Game slider recommendation blocked: ranges are not verified.";
       }
     }
-    if (f.availability == Availability::PhysicalOnly) ++physical;
+    if (f.availability == Availability::PhysicalOnly && f.has_proposed && std::isfinite(f.proposed)) ++physical_numeric;
     else if (f.availability == Availability::EvidenceInsufficient) ++insufficient;
     else if (f.availability == Availability::Available) ++available;
   }
 
   response.parameters = std::move(findings);
-  response.physical_analysis_complete = physical > 0 || available > 0;
+  response.physical_analysis_complete = physical_numeric > 0 || available > 0;
 
   // 14. Status
   if (available > 0 && insufficient == 0) {
     response.status = RecommendStatus::Success;
     response.summary = "Recommendations produced with verified game ranges where applicable.";
-  } else if (physical > 0) {
+  } else if (physical_numeric > 0) {
     response.status = RecommendStatus::Partial;
     response.summary = "Physical tuning analysis complete. Game-slider recommendations remain evidence-gated until verified ranges exist.";
   } else if (insufficient > 0) {

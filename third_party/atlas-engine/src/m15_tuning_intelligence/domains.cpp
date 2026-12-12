@@ -24,7 +24,7 @@ DomainFinding finding(ParameterId id, Availability avail, EvidenceKind ev, Confi
 }
 
 void set_current(DomainFinding& f, const SetupValues& setup, int index) {
-  if (index >= 0 && index < 21 && setup.has_value[index]) {
+  if (index >= 0 && index < 21 && setup.has_value[index] && std::isfinite(setup.values[index])) {
     f.has_current = true;
     f.current = setup.values[index];
   }
@@ -125,22 +125,21 @@ bool analyze_tire_pressure(const DomainContext& ctx, std::vector<DomainFinding>&
   }
   const double balance = front_load_index / load_sum;
 
+  // Diagnostic load indices only — never proposed as tire-pressure slider values.
   auto front = finding(ParameterId::PressureFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "N/m_load_index",
-                       "Front corner load index from static weight and track. Not a verified Forza tire-pressure slider.",
+                       ("Front corner load index = W_corner/track = " + std::to_string(front_load_index)
+                        + " N/m. Diagnostic only; not a cold-pressure or Forza slider recommendation.").c_str(),
                        "Higher front load relative to rear tends to increase front contact demand; pressure targets need verified ranges.",
-                       "No verified game pressure min/max/increment. Physical analysis only.");
-  front.has_proposed = true;
-  front.proposed = front_load_index;
+                       "No verified game pressure min/max/increment. Load index is not proposed as a pressure setting.");
   if (ctx.has_baseline) set_current(front, ctx.baseline, 15);
 
   auto rear = finding(ParameterId::PressureRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                       "N/m_load_index",
-                      "Rear corner load index from static weight and track. Not a verified Forza tire-pressure slider.",
+                      ("Rear corner load index = W_corner/track = " + std::to_string(rear_load_index)
+                       + " N/m. Diagnostic only; not a cold-pressure or Forza slider recommendation.").c_str(),
                       "Rear load share informs cold-pressure balance once a verified pressure scale exists.",
-                      "No verified game pressure min/max/increment. Physical analysis only.");
-  rear.has_proposed = true;
-  rear.proposed = rear_load_index;
+                      "No verified game pressure min/max/increment. Load index is not proposed as a pressure setting.");
   if (ctx.has_baseline) set_current(rear, ctx.baseline, 16);
 
   if (ctx.has_tire_temps) {
@@ -182,11 +181,23 @@ bool analyze_tire_pressure(const DomainContext& ctx, std::vector<DomainFinding>&
 
 bool analyze_gearing_kinematics(const atlas::phase3::GearingInput& in, const atlas::phase3::GearingOutput* solved_or_null,
                                 GearingAnalysis& out, std::string& error) {
+  out = GearingAnalysis{};
   atlas::phase3::GearingOutput solved{};
   if (solved_or_null == nullptr) {
     if (!atlas::phase3::solve_gearing(in, solved, error)) return false;
   } else {
     solved = *solved_or_null;
+  }
+  if (solved.gear_count < 2 || solved.gear_count > 8) {
+    error = "invalid gear_count in gearing solution";
+    return false;
+  }
+  if (!(std::isfinite(solved.final_drive) && solved.final_drive > 0.0)
+      || !(std::isfinite(in.tire_diameter_m) && in.tire_diameter_m > 0.0)
+      || !(std::isfinite(in.redline_rpm) && in.redline_rpm > 0.0)
+      || !(std::isfinite(in.target_speed_kph) && in.target_speed_kph > 0.0)) {
+    error = "non-finite gearing kinematics inputs";
+    return false;
   }
   GearingAnalysis a{};
   a.gear_count = solved.gear_count;
@@ -197,15 +208,27 @@ bool analyze_gearing_kinematics(const atlas::phase3::GearingInput& in, const atl
   double spacing_sum = 0.0;
   double spacing_min = 0.0;
   double spacing_max = 0.0;
-  for (int i = 0; i < solved.gear_count; ++i) {
+  for (int i = 0; i < solved.gear_count && i < 8; ++i) {
+    if (!(std::isfinite(solved.ratios[i]) && solved.ratios[i] > 0.0)) {
+      error = "non-finite gear ratio in solution";
+      return false;
+    }
     a.ratios[i] = solved.ratios[i];
     a.overall[i] = solved.final_drive * solved.ratios[i];
     const double wheel_rpm = in.redline_rpm / a.overall[i];
     a.speed_at_redline_kph[i] = (wheel_rpm / 60.0) * circ / kph_to_mps;
     const double wheel_rpm_at_target = (in.target_speed_kph * kph_to_mps / circ) * 60.0;
     a.rpm_at_target_speed[i] = wheel_rpm_at_target * a.overall[i];
-    if (i > 0) {
+    if (!std::isfinite(a.overall[i]) || !std::isfinite(a.speed_at_redline_kph[i]) || !std::isfinite(a.rpm_at_target_speed[i])) {
+      error = "non-finite gearing kinematic outputs";
+      return false;
+    }
+    if (i > 0 && i < 8) {
       a.spacing_ratio[i - 1] = solved.ratios[i - 1] / solved.ratios[i];
+      if (!std::isfinite(a.spacing_ratio[i - 1])) {
+        error = "non-finite gear spacing";
+        return false;
+      }
       spacing_sum += a.spacing_ratio[i - 1];
       if (i == 1) {
         spacing_min = spacing_max = a.spacing_ratio[0];
@@ -217,11 +240,11 @@ bool analyze_gearing_kinematics(const atlas::phase3::GearingInput& in, const atl
   }
   a.mean_spacing = solved.gear_count > 1 ? spacing_sum / static_cast<double>(solved.gear_count - 1) : 0.0;
   a.spacing_spread = spacing_max - spacing_min;
-  // Traction-aware note: very short first gear with high torque raises launch wheel-spin risk (heuristic flag).
+  // Heuristic flags (documented thresholds): torque>500 N·m with overall[0]>12, or 1st-gear top < 15% of target.
   a.traction_warning = (in.torque_nm > 500.0 && a.overall[0] > 12.0);
   a.power_band_warning = (a.speed_at_redline_kph[0] < in.target_speed_kph * 0.15);
-  a.notes = "Kinematic gearing analysis uses tire diameter and redline. Final-drive and ratio targets from the "
-            "legacy solver include unsupported calibration constants and are not verified game recommendations.";
+  a.notes = "Kinematic gearing analysis uses tire diameter and redline. Legacy final-drive/ratio solver constants are "
+            "unsupported and are not emitted as tune recommendations.";
   out = a;
   error.clear();
   return true;
@@ -237,38 +260,69 @@ bool analyze_gearing(const DomainContext& ctx, std::vector<DomainFinding>& out, 
     return true;
   }
   if (!in_closed(ctx.redline_rpm, 100.0, 100000.0) || !in_closed(ctx.target_speed_kph, 1.0, 2000.0)) {
-    error = "invalid gearing analysis inputs";
-    return false;
+    auto f = finding(ParameterId::FinalDrive, Availability::InvalidInput, EvidenceKind::Missing, Confidence::None,
+                     "", "Redline RPM or target speed is outside the accepted analysis range.",
+                     "", "Provide finite redline in (100,100000] and target speed in (1,2000] kph.");
+    out.push_back(f);
+    error.clear();
+    return true;
   }
-  const int gears = ctx.requested_gear_count >= 2 && ctx.requested_gear_count <= 8 ? ctx.requested_gear_count : 6;
+  if (!(ctx.chassis.torque_nm > 0.0) || !std::isfinite(ctx.chassis.torque_nm)) {
+    auto f = finding(ParameterId::FinalDrive, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None,
+                     "", "Positive finite torque is required for gearing analysis.",
+                     "", "Torque was missing or non-positive; no silent torque substitution is performed.");
+    out.push_back(f);
+    error.clear();
+    return true;
+  }
+  int gears = 6;
+  if (ctx.requested_gear_count == 0) {
+    gears = 6;  // documented default
+  } else if (ctx.requested_gear_count >= 2 && ctx.requested_gear_count <= 8) {
+    gears = ctx.requested_gear_count;
+  } else {
+    auto f = finding(ParameterId::FinalDrive, Availability::InvalidInput, EvidenceKind::Missing, Confidence::None,
+                     "", "Gear count must be 0 (default 6) or an integer in [2,8].",
+                     "", "Invalid gear_count was rejected; it was not silently clamped.");
+    out.push_back(f);
+    error.clear();
+    return true;
+  }
   atlas::phase3::GearingInput gin{};
   gin.redline_rpm = ctx.redline_rpm;
   gin.tire_diameter_m = ctx.chassis.tire_radius_m * 2.0;
   gin.gear_count = gears;
   gin.target_speed_kph = ctx.target_speed_kph;
-  gin.torque_nm = ctx.chassis.torque_nm > 0.0 ? ctx.chassis.torque_nm : 1.0;
+  gin.torque_nm = ctx.chassis.torque_nm;
   gin.drivetrain = ctx.chassis.drivetrain;
 
   GearingAnalysis analysis{};
   if (!analyze_gearing_kinematics(gin, nullptr, analysis, error)) return false;
 
-  auto fd = finding(ParameterId::FinalDrive, Availability::PhysicalOnly, EvidenceKind::UnconfirmedFixture, Confidence::Low,
+  // Do not propose unsupported legacy final-drive constants as tune values.
+  std::string expl = analysis.notes;
+  expl += " Mean spacing=";
+  expl += std::to_string(analysis.mean_spacing);
+  expl += "; predicted top speed (kinematic/legacy mix)=";
+  expl += std::to_string(analysis.predicted_top_speed_kph);
+  expl += " kph.";
+  auto fd = finding(ParameterId::FinalDrive, Availability::EvidenceInsufficient, EvidenceKind::UnconfirmedFixture, Confidence::None,
                     "ratio",
-                    analysis.notes.c_str(),
+                    expl.c_str(),
                     ctx.discipline == Discipline::Drag || ctx.discipline == Discipline::Speed
                         ? "Shorter overall gearing favors acceleration; taller favors top speed."
                         : "Balanced spacing targets continuous power delivery for the selected discipline.",
-                    "Legacy gearing constants are unsupported. Treat proposed ratios as physical planning aids, not verified Forza settings.");
-  fd.has_proposed = true;
-  fd.proposed = analysis.final_drive;
-  if (ctx.has_baseline && ctx.baseline.has_gearing) {
+                    "Legacy gearing calibration constants remain unsupported. No final-drive slider value is proposed.");
+  if (ctx.has_baseline && ctx.baseline.has_gearing && std::isfinite(ctx.baseline.final_drive)) {
     fd.has_current = true;
     fd.current = ctx.baseline.final_drive;
   }
   if (analysis.traction_warning) {
-    fd.warning = "High launch overall ratio with high torque may exceed available traction.";
+    fd.warning += " High launch overall ratio with high torque may exceed available traction.";
   }
-  if (ctx.profile.gearing < 0.4) fd.confidence = Confidence::None;
+  if (analysis.power_band_warning) {
+    fd.warning += " First-gear speed at redline is a small fraction of the target speed.";
+  }
   out.push_back(fd);
   return true;
 }
@@ -280,9 +334,10 @@ bool analyze_alignment(const DomainContext& ctx, std::vector<DomainFinding>& out
   const bool straight = ctx.discipline == Discipline::Drag || ctx.discipline == Discipline::Speed;
 
   auto add = [&](ParameterId id, int baseline_index, const char* expl, const char* effect) {
-    auto f = finding(id, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low, "deg",
+    // Text-only handling tendencies — not a numeric physical model and not a slider proposal.
+    auto f = finding(id, Availability::EvidenceInsufficient, EvidenceKind::Unverified, Confidence::Low, "deg",
                      expl, effect,
-                     "No verified game camber/toe/caster ranges. Physical handling interpretation only.");
+                     "No verified game camber/toe/caster ranges. Directional handling notes only; no optimal setting is claimed.");
     if (ctx.has_baseline) set_current(f, ctx.baseline, baseline_index);
     if (ctx.profile.alignment < 0.4) f.confidence = Confidence::None;
     out.push_back(f);
@@ -331,18 +386,16 @@ bool analyze_arb(const DomainContext& ctx, std::vector<DomainFinding>& out, std:
 
   auto front = finding(ParameterId::ArbFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "relative",
-                       "Front ARB increases front roll stiffness share → tends toward understeer.",
+                       ("Front spring-roll share ≈ " + std::to_string(spring_front_share)
+                        + ". Stiffer front ARB increases front roll stiffness share → understeer tendency.").c_str(),
                        "Stiffer front ARB → more understeer / less front grip in transient roll.",
-                       "No verified ARB slider ranges. Relative spring-roll share only; not a game ARB setting.");
+                       "No verified ARB slider ranges. Relative spring-roll share is diagnostic only — not proposed as a game ARB setting.");
   auto rear = finding(ParameterId::ArbRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                       "relative",
-                      "Rear ARB increases rear roll stiffness share → tends toward oversteer.",
+                      ("Rear spring-roll share ≈ " + std::to_string(1.0 - spring_front_share)
+                       + ". Stiffer rear ARB increases rear roll stiffness share → oversteer tendency.").c_str(),
                       "Stiffer rear ARB → more oversteer / less rear grip in transient roll.",
-                      "No verified ARB slider ranges. Relative spring-roll share only; not a game ARB setting.");
-  front.has_proposed = true;
-  front.proposed = spring_front_share;
-  rear.has_proposed = true;
-  rear.proposed = 1.0 - spring_front_share;
+                      "No verified ARB slider ranges. Relative spring-roll share is diagnostic only — not proposed as a game ARB setting.");
   if (ctx.has_baseline) {
     set_current(front, ctx.baseline, 8);
     set_current(rear, ctx.baseline, 9);
@@ -390,16 +443,18 @@ bool analyze_springs_ride(const DomainContext& ctx, std::vector<DomainFinding>& 
     return false;
   }
 
-  auto sf = finding(ParameterId::SpringFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Medium,
+  auto sf = finding(ParameterId::SpringFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                     "N/m",
-                    "Front spring rate from target ride frequency and front corner mass (SI).",
+                    ("Front spring rate k=m(2πf)² with heuristic f=" + std::to_string(hz_f)
+                     + " Hz and equal L/R sprung corner mass, motion ratio=1 (no unsprung mass).").c_str(),
                     "Higher front rate → less pitch/roll compliance at the front; may increase understeer if rear is softer.",
                     "Target frequencies are engineering heuristics, not verified Forza spring units.");
   sf.has_proposed = true;
   sf.proposed = k_f;
-  auto sr = finding(ParameterId::SpringRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Medium,
+  auto sr = finding(ParameterId::SpringRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                     "N/m",
-                    "Rear spring rate from target ride frequency and rear corner mass (SI).",
+                    ("Rear spring rate k=m(2πf)² with heuristic f=" + std::to_string(hz_r)
+                     + " Hz and equal L/R sprung corner mass, motion ratio=1 (no unsprung mass).").c_str(),
                     "Higher rear rate → less rear compliance; may increase oversteer if front is softer.",
                     "Target frequencies are engineering heuristics, not verified Forza spring units.");
   sr.has_proposed = true;
@@ -455,10 +510,12 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
     used_physical_spring_targets = true;
   }
   if (!(k_f > 0.0 && k_r > 0.0) || !std::isfinite(k_f) || !std::isfinite(k_r)) {
-    auto f = finding(ParameterId::BumpFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None,
-                     "", "Damping analysis requires SI spring rates (N/m) or valid spring targets.", "",
-                     "Fixture/game spring slider values are not silently converted into physical damping coefficients.");
-    out.push_back(f);
+    const char* msg = "Damping analysis requires SI spring rates (N/m) or valid spring targets.";
+    const char* warn = "Fixture/game spring slider values are not silently converted into physical damping coefficients.";
+    out.push_back(finding(ParameterId::BumpFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    out.push_back(finding(ParameterId::BumpRear, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    out.push_back(finding(ParameterId::ReboundFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    out.push_back(finding(ParameterId::ReboundRear, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
     return true;
   }
   (void)used_physical_spring_targets;
@@ -467,7 +524,7 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
   if (!atlas::m2::critical_damping(k_f, mf, cc_f, error)) return false;
   if (!atlas::m2::critical_damping(k_r, mr, cc_r, error)) return false;
 
-  // Textbook split: more rebound than bump. ζ targets are engineering heuristics.
+  // ζ_total budget is partitioned: bump gets 0.35, rebound 0.65. ζ targets are engineering heuristics.
   double zeta = 0.3;
   if (ctx.discipline == Discipline::Circuit || ctx.discipline == Discipline::Road) zeta = 0.35;
   if (ctx.discipline == Discipline::OffRoad || ctx.discipline == Discipline::Rally || ctx.discipline == Discipline::CrossCountry) zeta = 0.25;
@@ -475,26 +532,28 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
   const double bump_share = 0.35;
   const double reb_share = 0.65;
 
+  std::vector<DomainFinding> local;
   auto mk = [&](ParameterId id, double value, int baseline_index, const char* expl) {
     if (!std::isfinite(value) || !(value > 0.0)) {
       error = "non-finite damping coefficient";
       return false;
     }
-    auto f = finding(id, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Medium, "N·s/m",
+    auto f = finding(id, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low, "N·s/m",
                      expl,
                      "Higher damping slows suspension motion; excess bump feels harsh, excess rebound packs down.",
-                     "Damping coefficients are physical SI. ζ and bump/rebound splits are engineering heuristics; Forza damper mapping requires verified ranges.");
+                     "Damping coefficients are physical SI. ζ_total and bump/rebound splits are engineering heuristics; Forza damper mapping requires verified ranges.");
     f.has_proposed = true;
     f.proposed = value;
     if (ctx.has_baseline) set_current(f, ctx.baseline, baseline_index);
-    out.push_back(f);
+    local.push_back(f);
     return true;
   };
 
-  if (!mk(ParameterId::BumpFront, cc_f * zeta * bump_share, 4, "Front bump (compression) damping from critical damping and discipline ζ.")) return false;
-  if (!mk(ParameterId::BumpRear, cc_r * zeta * bump_share, 5, "Rear bump (compression) damping from critical damping and discipline ζ.")) return false;
-  if (!mk(ParameterId::ReboundFront, cc_f * zeta * reb_share, 6, "Front rebound damping from critical damping and discipline ζ.")) return false;
-  if (!mk(ParameterId::ReboundRear, cc_r * zeta * reb_share, 7, "Rear rebound damping from critical damping and discipline ζ.")) return false;
+  if (!mk(ParameterId::BumpFront, cc_f * zeta * bump_share, 4, "Front bump damping = ζ_total·0.35·c_c from critical damping.")) return false;
+  if (!mk(ParameterId::BumpRear, cc_r * zeta * bump_share, 5, "Rear bump damping = ζ_total·0.35·c_c from critical damping.")) return false;
+  if (!mk(ParameterId::ReboundFront, cc_f * zeta * reb_share, 6, "Front rebound damping = ζ_total·0.65·c_c from critical damping.")) return false;
+  if (!mk(ParameterId::ReboundRear, cc_r * zeta * reb_share, 7, "Rear rebound damping = ζ_total·0.65·c_c from critical damping.")) return false;
+  out.insert(out.end(), local.begin(), local.end());
   return true;
 }
 
@@ -510,39 +569,37 @@ bool analyze_aero(const DomainContext& ctx, std::vector<DomainFinding>& out, std
     return true;
   }
   if (!ctx.has_target_speed) {
-    auto f = finding(ParameterId::AeroFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None,
-                     "", "Target speed required for speed-dependent aero load analysis.", "",
-                     "Provide target_speed_kph. Drag/downforce coefficients are not fabricated.");
-    out.push_back(f);
+    const char* msg = "Target speed required for speed-dependent aero load analysis.";
+    const char* warn = "Provide target_speed_kph. Drag/downforce coefficients are not fabricated.";
+    out.push_back(finding(ParameterId::AeroFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    out.push_back(finding(ParameterId::AeroRear, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
     return true;
   }
 
-  // Physical dynamic pressure only. Cl/A are NOT invented as verified recommendations.
+  // Physical dynamic pressure only. Cl/A are NOT invented; dynamic pressure is not proposed as an aero slider.
   if (!std::isfinite(ctx.target_speed_kph) || ctx.target_speed_kph <= 0.0) {
     error = "invalid aero target speed";
     return false;
   }
   const double v = ctx.target_speed_kph * (1000.0 / 3600.0);
-  const double q = 0.5 * 1.225 * v * v;  // Pa, standard air density assumption (unsupported calibration for game aero)
+  const double q = 0.5 * 1.225 * v * v;  // Pa, standard air density assumption
   if (!std::isfinite(q) || !(q >= 0.0)) {
     error = "non-finite dynamic pressure";
     return false;
   }
   auto front = finding(ParameterId::AeroFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "Pa",
-                       "Dynamic pressure at target speed (½ρv²). Downforce requires validated Cl and area — not invented here.",
+                       ("Dynamic pressure q=½ρv² ≈ " + std::to_string(q)
+                        + " Pa at target speed (ρ=1.225). Downforce needs validated Cl·A — not invented here.").c_str(),
                        "Aero load grows with speed squared. Front/rear aero balance shifts high-speed handling.",
-                       "No validated Cl or frontal area. Legacy aero solver constants remain unsupported and are not used as verified recommendations.");
-  front.has_proposed = true;
-  front.proposed = q;
+                       "No validated Cl or frontal area. Dynamic pressure is diagnostic only and is not proposed as a wing/aero slider.");
   auto rear = front;
   rear.id = ParameterId::AeroRear;
-  rear.explanation = "Dynamic pressure reference for rear aero discussion. Validated rear Cl is required for force predictions.";
+  rear.explanation = ("Dynamic pressure reference q≈ " + std::to_string(q)
+                      + " Pa for rear aero discussion. Validated rear Cl is required for force predictions.").c_str();
   if (ctx.has_baseline && ctx.baseline.has_aero) {
-    front.has_current = true;
-    front.current = ctx.baseline.aero_front_n;
-    rear.has_current = true;
-    rear.current = ctx.baseline.aero_rear_n;
+    if (std::isfinite(ctx.baseline.aero_front_n)) { front.has_current = true; front.current = ctx.baseline.aero_front_n; }
+    if (std::isfinite(ctx.baseline.aero_rear_n)) { rear.has_current = true; rear.current = ctx.baseline.aero_rear_n; }
   }
   if (ctx.profile.aero < 0.3) {
     front.confidence = Confidence::None;
@@ -568,21 +625,22 @@ bool analyze_braking(const DomainContext& ctx, std::vector<DomainFinding>& out, 
 
   if (ctx.chassis.has_cg_height) {
     atlas::m2::LongitudinalTransfer xfer{};
+    // Domain default modeled decelerations (engineering heuristics, not game constants).
     const double decel = (ctx.discipline == Discipline::Circuit || ctx.discipline == Discipline::Road) ? 1.0 : 0.8;
     std::string e;
     if (atlas::m2::brake_front_share(ctx.chassis, decel, xfer, e)) {
       balance.availability = Availability::PhysicalOnly;
       balance.evidence = EvidenceKind::Unverified;
-      balance.confidence = Confidence::Medium;
+      balance.confidence = Confidence::Low;
       balance.has_proposed = true;
       balance.proposed = xfer.front_axle_share;
-      balance.explanation = "Physical front axle brake share = static front fraction + (a/g)(h/L).";
-      balance.warning = "Deceleration assumption is an analysis input, not a verified game constant. Result is not a Forza brake-balance slider recommendation.";
-      // Simple lockup-risk indicator: extreme shares.
+      balance.explanation = std::string("Physical front axle brake share = ff + (a/g)(h/L) with modeled a/g=")
+                            + std::to_string(decel) + " (discipline default heuristic).";
+      balance.warning = "Deceleration is a modeled analysis input, not a verified game constant. Result is not a Forza brake-balance slider recommendation.";
       if (xfer.front_axle_share > 0.85) {
-        balance.warning = "Very high front share increases front lockup risk if tire/grip data cannot support it.";
+        balance.warning += " Very high front share increases front lockup risk if tire/grip data cannot support it.";
       } else if (xfer.front_axle_share < 0.45) {
-        balance.warning = "Low front share increases rear lockup / instability risk under hard braking.";
+        balance.warning += " Low front share increases rear lockup / instability risk under hard braking.";
       }
     } else {
       balance.warning = e;
@@ -599,16 +657,16 @@ bool analyze_differential(const DomainContext& ctx, std::vector<DomainFinding>& 
   error.clear();
   const auto dt = ctx.chassis.drivetrain;
 
-  auto accel = finding(ParameterId::DiffAccel, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
+  auto accel = finding(ParameterId::DiffAccel, Availability::EvidenceInsufficient, EvidenceKind::Unverified, Confidence::Low,
                        "relative",
                        "Acceleration locking resists inside-wheel spin on throttle.",
                        "Higher accel lock → stronger traction, less inside rotation on exit.",
-                       "No verified differential slider ranges. Drivetrain applicability is enforced.");
-  auto decel = finding(ParameterId::DiffDecel, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
+                       "No verified differential slider ranges; no lock percentage is invented.");
+  auto decel = finding(ParameterId::DiffDecel, Availability::EvidenceInsufficient, EvidenceKind::Unverified, Confidence::Low,
                        "relative",
                        "Deceleration locking resists unlock on lift / trailing throttle.",
                        "Higher decel lock → more stability on entry; lower aids rotation.",
-                       "No verified differential slider ranges.");
+                       "No verified differential slider ranges; no lock percentage is invented.");
 
   if (dt == atlas::phase2::Drivetrain::FWD) {
     accel.explanation = "FWD: moderate accel lock helps traction; excess can induce understeer on exit.";
@@ -624,11 +682,11 @@ bool analyze_differential(const DomainContext& ctx, std::vector<DomainFinding>& 
       accel.expected_effect = "Higher accel lock favors straight-line launch traction.";
     }
   } else {  // AWD
-    auto center = finding(ParameterId::DiffCenter, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
+    auto center = finding(ParameterId::DiffCenter, Availability::EvidenceInsufficient, EvidenceKind::Unverified, Confidence::Low,
                           "relative",
                           "Center differential distributes torque front/rear on AWD.",
                           "More rear bias increases rotation potential; more front bias increases stability.",
-                          "Center differential applies only to AWD. No verified game center-diff ranges.");
+                          "Center differential applies only to AWD. No verified game center-diff ranges; no lock percentage is invented.");
     if (ctx.has_baseline && ctx.baseline.has_diff_center) {
       center.has_current = true;
       center.current = ctx.baseline.diff_center;
