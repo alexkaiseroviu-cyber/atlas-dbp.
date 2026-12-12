@@ -77,29 +77,103 @@ function validateFieldValue(field: FieldName, value: unknown): string | null {
 
 export function validateVehicleCatalogRecord(input: unknown, sources: SourceReference[], index = 0): { valid: boolean; record?: VehicleCatalogRecord; issues: VehicleImportIssue[]; missingFields: string[] } {
   const issues: VehicleImportIssue[] = [];
-  if (!isObject(input)) return { valid: false, issues: [{ index, code: 'RECORD_INVALID', message: 'Vehicle record must be an object.' }], missingFields: [...REQUIRED_FIELDS] };
-  if (!VEHICLE_GAMES.includes(input.gameId as VehicleGameId)) issues.push({ index, code: 'GAME_INVALID', field: 'gameId', message: 'Unsupported game identifier.' });
-  const sourceIds = new Set(sources.map(source => source.id));
-  for (const source of (Array.isArray(input.sources) ? input.sources : [])) validateSource(source, index, issues);
   const missingFields: string[] = [];
+  if (!isObject(input)) {
+    return { valid: false, issues: [{ index, code: 'RECORD_INVALID', message: 'Vehicle record must be an object.' }], missingFields: [...REQUIRED_FIELDS] };
+  }
+
+  if (!VEHICLE_GAMES.includes(input.gameId as VehicleGameId)) {
+    issues.push({ index, code: 'GAME_INVALID', field: 'gameId', message: 'Unsupported game identifier.' });
+  }
+  const sourceIds = new Set(sources.map(source => source.id));
+
   for (const field of FIELD_NAMES) {
     const evidence = input[field];
-    if (evidence === undefined) { if ((REQUIRED_FIELDS as readonly string[]).includes(field)) missingFields.push(field); issues.push({ index, code: 'FIELD_REQUIRED', field, message: 'Field ' + field + ' must be represented explicitly, including when missing.' }); continue; }
+    if (evidence === undefined) {
+      if ((REQUIRED_FIELDS as readonly string[]).includes(field)) missingFields.push(field);
+      issues.push({ index, code: 'FIELD_REQUIRED', field, message: 'Field ' + field + ' must be represented explicitly, including when missing.' });
+      continue;
+    }
     if (validateEvidence(evidence, field, sourceIds, issues, index) && evidence.value !== null) {
       const valueError = validateFieldValue(field, evidence.value);
       if (valueError) issues.push({ index, code: 'FIELD_VALUE_INVALID', field, message: valueError });
     }
   }
-  if (typeof input.id !== 'string' || !input.id) issues.push({ index, code: 'ID_REQUIRED', field: 'id', message: 'Stable vehicle ID is required.' });
-  if (typeof input.recordStatus !== 'string' || !['VERIFIED','PARTIALLY_VERIFIED','UNVERIFIED','CONFLICTED','MISSING'].includes(input.recordStatus)) issues.push({ index, code: 'RECORD_STATUS_INVALID', field: 'recordStatus', message: 'Invalid record verification status.' });
-  const upgrades = Array.isArray(input.upgrades) ? input.upgrades : [];
-  for (const upgrade of upgrades) {
-    if (!isObject(upgrade) || typeof upgrade.optionId !== 'string' || !upgrade.optionId.trim() || typeof upgrade.label !== 'string' || !upgrade.label.trim() || !['engine_swap','aspiration','transmission','tire','chassis','handling','aero','other'].includes(String(upgrade.category)) || !['supported','unsupported','unknown'].includes(String(upgrade.compatibility)) || !Array.isArray(upgrade.sourceIds) || !upgrade.sourceIds.every(s => typeof s === 'string' && sourceIds.has(s))) { issues.push({ index, code: 'UPGRADE_INVALID', field: 'upgrades', message: 'Upgrade compatibility entry is invalid or references an unknown source.' }); break; }
+
+  for (const field of REQUIRED_FIELDS) {
+    const evidence = input[field];
+    if (!isObject(evidence) || typeof evidence.value !== 'string' || !evidence.value.trim()) {
+      if (!missingFields.includes(field)) missingFields.push(field);
+      issues.push({ index, code: 'IDENTITY_FIELD_REQUIRED', field, message: 'Vehicle identity field ' + field + ' must contain a non-empty value.' });
+    }
   }
-  const conflicts = Array.isArray(input.conflicts) ? input.conflicts : [];
-  for (const conflict of conflicts) {
-    if (!isObject(conflict) || typeof conflict.field !== 'string' || !conflict.field.trim() || !Array.isArray(conflict.candidates) || conflict.candidates.length < 2 || !isIsoTimestamp(conflict.detectedAt) || !conflict.candidates.every(candidate => isObject(candidate) && Array.isArray(candidate.sourceIds) && candidate.sourceIds.every(sourceId => typeof sourceId === 'string' && sourceIds.has(sourceId)))) { issues.push({ index, code: 'CONFLICT_INVALID', field: 'conflicts', message: 'Conflicts must preserve two or more candidates, valid timestamps, and known source references.' }); break; }
+
+  if (typeof input.id !== 'string' || !input.id.trim()) {
+    issues.push({ index, code: 'ID_REQUIRED', field: 'id', message: 'Stable vehicle ID is required.' });
+  } else if (
+    VEHICLE_GAMES.includes(input.gameId as VehicleGameId) &&
+    isObject(input.manufacturer) && typeof input.manufacturer.value === 'string' &&
+    isObject(input.model) && typeof input.model.value === 'string' &&
+    isObject(input.modelYear) && (input.modelYear.value === null || typeof input.modelYear.value === 'number')
+  ) {
+    const expectedId = stableVehicleId(input.gameId as VehicleGameId, input.manufacturer.value, input.model.value, input.modelYear.value as number | null);
+    if (input.id !== expectedId) issues.push({ index, code: 'ID_NOT_STABLE', field: 'id', message: 'Vehicle ID does not match its deterministic game/manufacturer/model/year identity.' });
   }
+
+  const allowedRecordStatuses = ['VERIFIED', 'PARTIALLY_VERIFIED', 'UNVERIFIED', 'CONFLICTED', 'MISSING'];
+  if (typeof input.recordStatus !== 'string' || !allowedRecordStatuses.includes(input.recordStatus)) {
+    issues.push({ index, code: 'RECORD_STATUS_INVALID', field: 'recordStatus', message: 'Invalid record verification status.' });
+  }
+  if (!isIsoTimestamp(input.createdAt) || !isIsoTimestamp(input.updatedAt)) {
+    issues.push({ index, code: 'RECORD_TIMESTAMP_INVALID', field: 'createdAt/updatedAt', message: 'Record timestamps must be valid UTC ISO-8601 timestamps.' });
+  }
+
+  if (!Array.isArray(input.upgrades)) {
+    issues.push({ index, code: 'UPGRADES_INVALID', field: 'upgrades', message: 'Upgrades must be an array.' });
+  } else {
+    for (const upgrade of input.upgrades) {
+      if (
+        !isObject(upgrade) ||
+        typeof upgrade.optionId !== 'string' || !upgrade.optionId.trim() ||
+        typeof upgrade.label !== 'string' || !upgrade.label.trim() ||
+        !['engine_swap', 'aspiration', 'transmission', 'tire', 'chassis', 'handling', 'aero', 'other'].includes(String(upgrade.category)) ||
+        !['supported', 'unsupported', 'unknown'].includes(String(upgrade.compatibility)) ||
+        !Array.isArray(upgrade.sourceIds) ||
+        !upgrade.sourceIds.every(sourceId => typeof sourceId === 'string' && sourceIds.has(sourceId))
+      ) {
+        issues.push({ index, code: 'UPGRADE_INVALID', field: 'upgrades', message: 'Upgrade compatibility entry is invalid or references an unknown source.' });
+        break;
+      }
+    }
+  }
+
+  if (!Array.isArray(input.conflicts)) {
+    issues.push({ index, code: 'CONFLICTS_INVALID', field: 'conflicts', message: 'Conflicts must be an array.' });
+  } else {
+    for (const conflict of input.conflicts) {
+      if (
+        !isObject(conflict) ||
+        typeof conflict.field !== 'string' || !conflict.field.trim() ||
+        !Array.isArray(conflict.candidates) || conflict.candidates.length < 2 ||
+        !isIsoTimestamp(conflict.detectedAt) ||
+        !conflict.candidates.every(candidate => isObject(candidate) && Array.isArray(candidate.sourceIds) && candidate.sourceIds.every(sourceId => typeof sourceId === 'string' && sourceIds.has(sourceId)))
+      ) {
+        issues.push({ index, code: 'CONFLICT_INVALID', field: 'conflicts', message: 'Conflicts must preserve at least two candidates, valid timestamps, and known source references.' });
+        break;
+      }
+    }
+  }
+
+  if (Array.isArray(input.conflicts) && input.conflicts.length > 0 && input.recordStatus !== 'CONFLICTED') {
+    issues.push({ index, code: 'CONFLICT_STATUS_MISMATCH', field: 'recordStatus', message: 'Records with unresolved conflicts must remain CONFLICTED.' });
+  }
+  if (input.recordStatus === 'CONFLICTED' && (!Array.isArray(input.conflicts) || input.conflicts.length === 0)) {
+    issues.push({ index, code: 'CONFLICT_EVIDENCE_REQUIRED', field: 'conflicts', message: 'A CONFLICTED record must preserve at least one conflict with competing candidates.' });
+  }
+  if (!Array.isArray(input.notes) || !input.notes.every(note => typeof note === 'string')) {
+    issues.push({ index, code: 'NOTES_INVALID', field: 'notes', message: 'Notes must be an array of strings.' });
+  }
+
   const valid = issues.length === 0;
   return { valid, record: valid ? input as unknown as VehicleCatalogRecord : undefined, issues, missingFields };
 }
