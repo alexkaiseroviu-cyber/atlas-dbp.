@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0-tuning-intelligence-abi3
+
+### Added (additive; nothing removed)
+* **C ABI version 3**: `atlas_recommend_tune`, `atlas_gearing_analyze`, discipline/confidence/availability/parameter helpers,
+  feature `tuning_intelligence`, extended evidence names (`user_entered`, `unverified`, `unsupported`).
+* **Vehicle dynamics** (`m2_vehicle_model`): corner weights, ride frequency, critical damping, brake share (CG required), roll stiffness.
+* **Tuning intelligence** (`m15_tuning_intelligence`): nine discipline profiles; tire/gearing/alignment/ARB/springs/damping/aero/brake/diff domain analyzers; recommendation pipeline with evidence gating.
+* Tests: `tuning_intelligence_tests`, `abi_v3_tests`.
+
+### Policy
+* Game-slider recommendations remain refused without verified ranges. Physical SI analysis is returned as `physical_only`.
+* Brake load-transfer no longer silently assumes CG height in the intelligence pipeline.
+
 ## 0.7.0-adapters-abi2
 
 ### Added (additive; nothing removed)

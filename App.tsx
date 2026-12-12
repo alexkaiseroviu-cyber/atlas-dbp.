@@ -5,6 +5,10 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
+import {
+  ENGINE_DISCIPLINES, mapUiDisciplineToEngine, requestTuningIntelligence, compareIntelligenceParameters,
+  type IntelligenceView,
+} from './src/tuningIntelligence';
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
@@ -299,6 +303,12 @@ export default function App() {
   const [stylePresetId, setStylePresetId] = useState<StylePresetId>('NEUTRAL');
   const [dashHex, setDashHex] = useState('');
   const [dashInspect, setDashInspect] = useState<ParsedDashPacket | null>(null);
+  const [intelligence, setIntelligence] = useState<IntelligenceView | null>(null);
+  const [intelligenceBusy, setIntelligenceBusy] = useState(false);
+  const [engineDisciplineId, setEngineDisciplineId] = useState(1);
+  const [cgHeightInput, setCgHeightInput] = useState('');
+  const [targetSpeedInput, setTargetSpeedInput] = useState('250');
+  const [redlineInput, setRedlineInput] = useState('7500');
 
   useEffect(() => {
     let alive = true;
@@ -598,6 +608,46 @@ export default function App() {
     } catch (error) {
       Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
     } finally { setEngineBusy(false); }
+  };
+  const runTuningIntelligence = async () => {
+    if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) {
+      Alert.alert('Vehicle required', 'Select a user-entered vehicle with complete physical specifications.');
+      return;
+    }
+    if (vehicle.drivetrain === 'Unknown' || vehicle.adjustableAero == null) {
+      Alert.alert('Profile incomplete', 'Drivetrain and adjustable aero are required.');
+      return;
+    }
+    const gameId = ENGINE_GAME[vehicle.game];
+    if (gameId === undefined) { Alert.alert('Engine unavailable', 'This game cannot be sent to the engine.'); return; }
+    try {
+      const input = toEngineVehicleInput({
+        mass: parsePhysicalNumber(vehicle.weight, 'weight'), frontWeightPercent: parsePhysicalNumber(vehicle.front, 'Front weight distribution'),
+        wheelbase: parsePhysicalNumber(vehicle.wheelbase, 'Wheelbase'), track: parsePhysicalNumber(vehicle.track, 'Track width'),
+        tireDiameter: parsePhysicalNumber(vehicle.tireDiameter, 'Tire diameter'), drivetrain: vehicle.drivetrain,
+        adjustableAero: vehicle.adjustableAero === true, power: parsePhysicalNumber(vehicle.power, 'Power'), torque: parsePhysicalNumber(vehicle.torque, 'Torque'),
+      }, vehicle.physicalInputUnits);
+      const cg = cgHeightInput.trim() ? Number(cgHeightInput) : null;
+      const speed = targetSpeedInput.trim() ? Number(targetSpeedInput) : null;
+      const redline = redlineInput.trim() ? Number(redlineInput) : null;
+      setIntelligenceBusy(true);
+      setIntelligence(null);
+      const result = await requestTuningIntelligence({
+        game: gameId,
+        discipline: engineDisciplineId as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8,
+        vehicle: input,
+        cgHeightM: cg !== null && Number.isFinite(cg) ? cg : null,
+        targetSpeedKph: speed !== null && Number.isFinite(speed) ? speed : null,
+        redlineRpm: redline !== null && Number.isFinite(redline) ? redline : null,
+        gearCount: 6,
+        upgradeCompatibility: 0,
+        requireVerifiedSliders: true,
+      });
+      setIntelligence(result);
+      if (!result.ok && result.status === 'error') Alert.alert('Tuning intelligence unavailable', result.error || result.rejectionReason || 'Request failed.');
+    } catch (error) {
+      Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
+    } finally { setIntelligenceBusy(false); }
   };
   const buildProvisionalInput = () => {
     if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) return null;
@@ -939,9 +989,60 @@ export default function App() {
         <Card><Label>Vehicle and build</Label><AppText style={styles.cardHeading}>{vehicle.make} {vehicle.model}</AppText>
           <AppText style={styles.smallMuted}>{vehicle.game} · {build.name} · {selectedUpgrades} recorded parts · {vehicle.physicalInputUnits || 'units not recorded'}</AppText>
           <View style={styles.buttonRow}><Button title="SPECIFICATIONS" compact stretch onPress={() => openVehicleEditor(vehicle)} /><Button title="BUILD" compact stretch onPress={() => setScreen('Build')} /></View>
-          <Label>Discipline label · not an engine input</Label>
-          <View style={styles.disciplineGrid}>{disciplines.map(item => <Chip key={item} title={item} selected={discipline === item} onPress={() => setDiscipline(item)} />)}</View>
-          <AppText style={styles.smallMuted}>These names organize your notes. The engine exposes one Grip-Street composer. It does not accept this label, and the label is not a verified game mode.</AppText>
+          <Label>Setup organization label</Label>
+          <View style={styles.disciplineGrid}>{disciplines.map(item => <Chip key={item} title={item} selected={discipline === item} onPress={() => { setDiscipline(item); setEngineDisciplineId(mapUiDisciplineToEngine(item)); }} />)}</View>
+          <Label>Engine discipline objective</Label>
+          <View style={styles.disciplineGrid}>{ENGINE_DISCIPLINES.map(item => <Chip key={item.id} title={item.label} selected={engineDisciplineId === item.id} onPress={() => setEngineDisciplineId(item.id)} />)}</View>
+          <AppText style={styles.smallMuted}>Organization labels stay local. Engine discipline IDs feed the Phase 5 recommendation pipeline. Neither invents a verified Forza game mode.</AppText>
+        </Card>
+        <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Tuning intelligence</AppText><AppText style={styles.pillTag}>ABI v3</AppText></View>
+          <Notice>PHASE 5 PIPELINE · Physical SI analysis runs locally. Game-slider recommendations stay evidence-gated until verified ranges exist. Missing evidence is reported, never invented.</Notice>
+          <Label>Optional CG height (m) · required for brake load-transfer</Label>
+          <TextInput accessibilityLabel="CG height meters" value={cgHeightInput} onChangeText={setCgHeightInput} placeholder="e.g. 0.52" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Target speed (kph) · gearing / aero analysis</Label>
+          <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="250" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Redline (rpm)</Label>
+          <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="7500" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST RECOMMENDATIONS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
+          {intelligence ? <View style={styles.engineResults}>
+            <AppText style={styles.parameterName}>Status: {intelligence.status} · ranges verified: {intelligence.rangesVerified ? 'yes' : 'no'}</AppText>
+            <AppText style={styles.smallMuted}>{intelligence.summary || intelligence.error || intelligence.rejectionReason}</AppText>
+            {intelligence.warnings.map((warning, index) => <Notice key={`iw-${index}`}>{warning}</Notice>)}
+            {compareIntelligenceParameters(intelligence).length > 0 ? <>
+              <AppText style={styles.parameterName}>Baseline → proposed</AppText>
+              {compareIntelligenceParameters(intelligence).map(delta => <View key={delta.id} style={styles.dataRow}>
+                <AppText style={styles.smallMuted}>{delta.id}</AppText>
+                <AppText style={styles.dataValue}>{delta.from} → {delta.to}</AppText>
+              </View>)}
+            </> : null}
+            {intelligence.parameters.map(parameter => <View key={parameter.id} style={styles.stackBlock}>
+              <View style={styles.rowBetween}>
+                <AppText style={styles.parameterName}>{parameter.id}</AppText>
+                <AppText style={styles.pillTag}>{parameter.availability}</AppText>
+              </View>
+              <AppText style={styles.smallMuted}>Current: {parameter.current === null ? '—' : String(parameter.current)} · Proposed: {parameter.proposed === null ? '—' : String(parameter.proposed)} {parameter.unit}</AppText>
+              <AppText style={styles.micro}>Evidence: {parameter.evidence} · Confidence: {parameter.confidence}</AppText>
+              {parameter.explanation ? <AppText style={styles.smallMuted}>{parameter.explanation}</AppText> : null}
+              {parameter.expectedEffect ? <AppText style={styles.smallMuted}>Effect: {parameter.expectedEffect}</AppText> : null}
+              {parameter.warning ? <Notice>{parameter.warning}</Notice> : null}
+            </View>)}
+            {intelligence.ok && intelligence.parameters.some(p => p.proposed !== null) ? <Button title="SAVE INTELLIGENCE SNAPSHOT" onPress={() => {
+              const values: Record<string, number> = {};
+              for (const parameter of intelligence.parameters) {
+                if (parameter.proposed !== null && parameter.availability !== 'evidence_insufficient' && parameter.availability !== 'not_applicable') {
+                  values[parameter.id] = parameter.proposed;
+                }
+              }
+              const next = commitSetup(null, {
+                vehicleId: vehicle.id, buildId: build.id, buildSignature: currentSignature,
+                name: `${vehicle.make} ${vehicle.model} · Intelligence`, game: vehicle.game, discipline,
+                values: {}, notes: `Phase 5 intelligence snapshot (${intelligence.status}). Physical/proposed values stored separately from typed fields.`,
+                evidence: 'user_entered', engineValues: values,
+              }, Date.now(), uid());
+              setTunes(old => [next, ...old]);
+              Alert.alert('Snapshot saved', 'Stored as a local setup with engineValues from the intelligence pipeline. Typed fields were not overwritten.');
+            }} /> : null}
+          </View> : null}
         </Card>
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Provisional calculator</AppText><AppText style={styles.pillTag}>UNCONFIRMED FIXTURE</AppText></View>
           <Notice>PROVISIONAL PATH · Returns labeled unconfirmed_fixture numbers while RANGE_REGISTRY has no verified data. Never treat these as confirmed game settings or real-car guidance.</Notice>

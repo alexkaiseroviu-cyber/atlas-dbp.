@@ -19,7 +19,9 @@ The platform projects share product behavior and design decisions, not a cross-p
 All user-owned data is local. Persistence must be versioned and tested across process restarts. Imports must be validated before mutation. Restore must not partially overwrite valid data after failed validation.
 
 ## Engine integration
-The adapter is a narrow boundary and must not reimplement engine logic. Until the C ABI is delivered and reviewed, engine-dependent operations return a typed unavailable state and the UI communicates that state honestly.
+The adapter is a narrow boundary and must not reimplement engine logic. Calculation authority is the C++17 static library exposed through the documented C ABI (currently v3). Hosts check `atlas_engine_abi_version()` before calling versioned entry points. When the native module is unavailable (for example Expo Go), the UI returns a typed unavailable state instead of inventing results.
+
+Phase 5 adds `atlas_recommend_tune` and `atlas_gearing_analyze`. Domain analyzers produce physical SI findings and evidence-gated game-slider states. Verified Forza ranges remain absent; the pipeline reports `physical_only` / `evidence_insufficient` rather than fabricating slider values.
 
 ## Visual system
 - Base surfaces: obsidian black and graphite.
@@ -31,4 +33,4 @@ The adapter is a narrow boundary and must not reimplement engine logic. Until th
 - Dark, light, and system appearance.
 
 ## Current scope
-The shipping client is the Expo application: six persistent destinations, a vehicle-build workspace, local versioned storage, and the C ABI v2 native module. The SwiftUI and Compose trees under `legacy-native/` remain reference implementations. Catalog lookup and lap-telemetry parsing are not available; the interface says so instead of substituting sample data.
+The shipping client is the Expo application: six persistent destinations, a vehicle-build workspace, local versioned storage, Phase 4 catalog import/browse, and the C ABI v3 native module with the Tuning Intelligence pipeline on the Tune screen. Catalog records and verified game ranges are still empty/missing. Lap-telemetry parsing remains a separate effort.

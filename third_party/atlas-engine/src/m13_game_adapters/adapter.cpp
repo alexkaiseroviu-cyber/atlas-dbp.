@@ -4,7 +4,8 @@ namespace {
 constexpr unsigned bit(Feature f) { return 1u << static_cast<int>(f); }
 // Engine support declared for every game today. CatalogLookup is off because no verified catalog exists,
 // LapAnalytics because the engine has no lap-analytics code.
-constexpr unsigned kEngineFeatures = bit(Feature::GripStreetTune) | bit(Feature::Gearing) | bit(Feature::Aero) | bit(Feature::ShareString);
+constexpr unsigned kEngineFeatures = bit(Feature::GripStreetTune) | bit(Feature::Gearing) | bit(Feature::Aero) | bit(Feature::ShareString)
+                                   | bit(Feature::TuningIntelligence);
 
 // Shared construction helper so each game's table is assigned by field name (never positionally).
 // The values mirror data/adapters/<game>/grip-street-ranges.json and are UNCONFIRMED fixtures.
@@ -56,6 +57,7 @@ const char* feature_name(Feature f){
   switch(f){
     case Feature::GripStreetTune:return "grip_street_tune";case Feature::Gearing:return "gearing";case Feature::Aero:return "aero";
     case Feature::ShareString:return "share_string";case Feature::CatalogLookup:return "catalog_lookup";case Feature::LapAnalytics:return "lap_analytics";
+    case Feature::TuningIntelligence:return "tuning_intelligence";
     case Feature::Count:break;
   }
   return "invalid";

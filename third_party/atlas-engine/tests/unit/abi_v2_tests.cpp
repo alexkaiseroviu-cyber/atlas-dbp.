@@ -22,14 +22,16 @@ atlas_phase2_vehicle_input car() { return atlas_phase2_vehicle_input{1500.0, 0.5
 bool contains(const char* s, const char* part) { return std::strstr(s, part) != nullptr; }
 
 void versions_and_names() {
-  CHECK(atlas_engine_abi_version() == 2 && ATLAS_ENGINE_ABI_VERSION == 2);
+  CHECK(atlas_engine_abi_version() >= 2 && ATLAS_ENGINE_ABI_VERSION >= 2);
   CHECK(atlas_game_count() == 3 && ATLAS_GAME_COUNT == 3);
   CHECK(std::strcmp(atlas_game_name(ATLAS_GAME_FH5), "FH5") == 0 && std::strcmp(atlas_game_name(ATLAS_GAME_FH6), "FH6") == 0 &&
         std::strcmp(atlas_game_name(ATLAS_GAME_FM2023), "FM2023") == 0);
   for (int bad : {-1, 3, 100, INT_MIN, INT_MAX}) CHECK(atlas_game_name(bad) == nullptr);
   CHECK(std::strcmp(atlas_feature_name(ATLAS_FEATURE_GRIP_STREET_TUNE), "grip_street_tune") == 0);
-  CHECK(std::strcmp(atlas_feature_name(ATLAS_FEATURE_LAP_ANALYTICS), "lap_analytics") == 0 && atlas_feature_name(6) == nullptr && atlas_feature_name(-1) == nullptr);
-  CHECK(std::strcmp(atlas_evidence_name(ATLAS_EVIDENCE_UNCONFIRMED_FIXTURE), "unconfirmed_fixture") == 0 && atlas_evidence_name(3) == nullptr);
+  CHECK(std::strcmp(atlas_feature_name(ATLAS_FEATURE_LAP_ANALYTICS), "lap_analytics") == 0 &&
+        atlas_feature_name(ATLAS_FEATURE_COUNT) == nullptr && atlas_feature_name(-1) == nullptr);
+  CHECK(std::strcmp(atlas_evidence_name(ATLAS_EVIDENCE_UNCONFIRMED_FIXTURE), "unconfirmed_fixture") == 0 &&
+        atlas_evidence_name(99) == nullptr);
   CHECK(std::strcmp(atlas_range_field_name(ATLAS_RANGE_CASTER), "caster") == 0 && atlas_range_field_name(11) == nullptr && atlas_range_field_name(-1) == nullptr);
   // The C enums must equal the C++ enumerations they mirror.
   CHECK(ATLAS_FEATURE_COUNT == static_cast<int>(atlas::adapters::Feature::Count) && ATLAS_RANGE_COUNT == atlas::adapters::kRangeFieldCount);

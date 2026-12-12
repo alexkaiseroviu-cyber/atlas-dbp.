@@ -24,6 +24,20 @@ Corner weights `W_f = m g ff / 2`, `W_r = m g (1-ff) / 2` with `g = 9.80665` (ph
 | differential | FWD 35/10, RWD 60/25, AWD 50/20 (accel/decel %) | % | unsupported |
 | brake balance | `clamp(100·(2 W_f + ΔW)/(m g), 45, 65)` = `clamp(100·(ff + (a/g)(h/L)), 45, 65)`, `ΔW = m g · 0.9 · 1.1 / wheelbase`; pressure 70 | % | accounting **fixed in 0.7.0** (Phase 5 added half the axle transfer to a per-wheel weight, i.e. half the share). `0.9 g` and `h = 1.1 m` remain **unsupported assumptions** (a typical road-car CG is ~0.5 m; CG height is not an input). With them every plausible vehicle now sits on the 65 clamp, so the value carries no information until CG height is an input and the clamp is justified. |
 
+## Phase 5 Tuning Intelligence (`src/m2_vehicle_model`, `src/m15_tuning_intelligence`)
+
+Physical relationships used by the recommendation pipeline (SI units):
+
+| Quantity | Formula | Evidence |
+|---|---|---|
+| Ride frequency | `f = (1/(2π)) √(k/m)` | Textbook; target `f` by discipline is an engineering heuristic, not a game value |
+| Critical damping | `c_c = 2 √(k m)` | Textbook |
+| Brake front share | `ff + (a/g)(h/L)` | Requires caller-supplied CG height; **no silent assumed CG** |
+| Dynamic pressure | `q = ½ ρ v²` with ρ = 1.225 | Standard air; Cl/A are **not** invented |
+| Spring roll stiffness share | relative `k · track² / 2` | Relative balance only |
+
+Game-slider mapping remains evidence-gated. Legacy Grip-Street / gearing / aero constants below stay unsupported.
+
 ## Gearing and aero (`src/m8_gearing/phase3.cpp`)
 * `final_drive = round(clamp(3.90 + (T-300)/1000, 2.5, 5.0), 0.01)`; first gear `clamp(3.20 (+0.35 if T<350), 2.2, 4.0)`;
   top ratio `clamp(redline / wheel_rpm / final_drive, 0.6, 1.2)` (this part is exact kinematics:

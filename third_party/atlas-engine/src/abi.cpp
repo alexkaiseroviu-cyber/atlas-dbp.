@@ -4,6 +4,10 @@
 #include "phase2.hpp"
 #include "phase3.hpp"
 #include "serializer.hpp"
+#include "dynamics.hpp"
+#include "disciplines.hpp"
+#include "domains.hpp"
+#include "recommend.hpp"
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -12,10 +16,11 @@
 #include <vector>
 
 namespace {
-constexpr const char* kVersion = "0.7.0-adapters-abi2";
+constexpr const char* kVersion = "0.8.0-tuning-intelligence-abi3";
 
 namespace ad = atlas::adapters;
 namespace p2 = atlas::phase2;
+namespace tun = atlas::tuning;
 
 static_assert(ATLAS_GAME_COUNT == ad::kGameCount, "C and C++ game enumerations must agree");
 static_assert(ATLAS_FEATURE_COUNT == static_cast<int>(ad::Feature::Count), "C and C++ feature enumerations must agree");
@@ -138,8 +143,14 @@ extern "C" const char* atlas_feature_name(int feature) {
   return ad::feature_name(static_cast<ad::Feature>(feature));
 }
 extern "C" const char* atlas_evidence_name(int evidence) {
-  if (evidence < ATLAS_EVIDENCE_MISSING || evidence > ATLAS_EVIDENCE_VERIFIED) return nullptr;
-  return ad::evidence_name(static_cast<ad::Evidence>(evidence));
+  if (evidence >= ATLAS_EVIDENCE_MISSING && evidence <= ATLAS_EVIDENCE_VERIFIED) {
+    return ad::evidence_name(static_cast<ad::Evidence>(evidence));
+  }
+  // ABI v3 extensions (additive; v1/v2 callers never request these values).
+  if (evidence == ATLAS_EVIDENCE_USER_ENTERED) return "user_entered";
+  if (evidence == ATLAS_EVIDENCE_UNVERIFIED) return "unverified";
+  if (evidence == ATLAS_EVIDENCE_UNSUPPORTED) return "unsupported";
+  return nullptr;
 }
 extern "C" const char* atlas_range_field_name(int field) {
   if (field < 0 || field >= ATLAS_RANGE_COUNT) return nullptr;
@@ -327,3 +338,189 @@ extern "C" int atlas_share_decoded_note(const atlas_share_decoded* handle, int i
 }
 
 extern "C" void atlas_share_decoded_free(atlas_share_decoded* handle) { delete handle; }
+
+// ======================= version 3 =========================================================================
+namespace {
+void put_text_limited(char* dst, std::size_t n, const std::string& s) noexcept {
+  if (dst == nullptr || n == 0) return;
+  const std::size_t copy = std::min(s.size(), n - 1);
+  std::memcpy(dst, s.data(), copy);
+  dst[copy] = '\0';
+}
+
+void to_setup_values(const atlas_setup_values& in, tun::SetupValues& out) {
+  out = tun::SetupValues{};
+  for (int i = 0; i < 21; ++i) {
+    out.values[i] = in.values[i];
+    out.has_value[i] = in.has_value[i] != 0 ? 1 : 0;
+  }
+  out.gear_count = in.gear_count;
+  for (int i = 0; i < 8; ++i) out.gear_ratios[i] = in.gear_ratios[i];
+  out.final_drive = in.final_drive;
+  out.has_gearing = in.has_gearing != 0 ? 1 : 0;
+  out.aero_front_n = in.aero_front_n;
+  out.aero_rear_n = in.aero_rear_n;
+  out.has_aero = in.has_aero != 0 ? 1 : 0;
+  out.diff_center = in.diff_center;
+  out.has_diff_center = in.has_diff_center != 0 ? 1 : 0;
+}
+
+void fill_parameter_result(const tun::DomainFinding& f, atlas_parameter_result& r) noexcept {
+  std::memset(&r, 0, sizeof r);
+  r.parameter_id = static_cast<int>(f.id);
+  r.current_value = f.current;
+  r.proposed_value = f.proposed;
+  r.has_current = f.has_current ? 1 : 0;
+  r.has_proposed = f.has_proposed ? 1 : 0;
+  r.evidence = static_cast<int>(f.evidence);
+  r.confidence = static_cast<int>(f.confidence);
+  r.availability = static_cast<int>(f.availability);
+  put_text_limited(r.unit, sizeof r.unit, f.unit);
+  put_text_limited(r.explanation, sizeof r.explanation, f.explanation);
+  put_text_limited(r.expected_effect, sizeof r.expected_effect, f.expected_effect);
+  put_text_limited(r.warning, sizeof r.warning, f.warning);
+}
+}  // namespace
+
+extern "C" int atlas_discipline_count(void) { return ATLAS_DISCIPLINE_COUNT; }
+extern "C" const char* atlas_discipline_name(int discipline) {
+  tun::Discipline d;
+  if (!tun::discipline_from_int(discipline, d)) return nullptr;
+  return tun::discipline_name(d);
+}
+extern "C" const char* atlas_confidence_name(int confidence) {
+  return tun::confidence_name(static_cast<tun::Confidence>(confidence));
+}
+extern "C" const char* atlas_availability_name(int availability) {
+  return tun::availability_name(static_cast<tun::Availability>(availability));
+}
+extern "C" const char* atlas_parameter_name(int parameter_id) {
+  return tun::parameter_id_name(static_cast<tun::ParameterId>(parameter_id));
+}
+
+extern "C" int atlas_recommend_tune(const atlas_recommend_input* in, atlas_recommend_result* out, char* error, std::size_t error_size) {
+  copy_error(error, error_size, "");
+  if (out == nullptr) { copy_error(error, error_size, "null ABI argument"); return 0; }
+  std::size_t n = 0; int caller_size = 0;
+  if (!output_extent(out, n, caller_size, error, error_size)) return 0;
+  zero_output(out, n, caller_size);
+  if (in == nullptr) { copy_error(error, error_size, "null ABI argument"); return 0; }
+  try {
+    if (in->struct_size < static_cast<int>(sizeof(atlas_recommend_input))) {
+      copy_error(error, error_size, "invalid struct_size: input struct is smaller than atlas_recommend_input");
+      return 0;
+    }
+    if (in->reserved != 0) { copy_error(error, error_size, "reserved field must be zero"); return 0; }
+    if ((in->flags & ~static_cast<unsigned int>(ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS)) != 0u) {
+      copy_error(error, error_size, "unsupported flags");
+      return 0;
+    }
+    tun::Discipline disc;
+    if (!tun::discipline_from_int(in->discipline, disc)) {
+      copy_error(error, error_size, "invalid discipline");
+      return 0;
+    }
+    p2::VehicleInput vehicle;
+    std::string e;
+    if (!to_vehicle(in->vehicle, vehicle, e)) { copy_error(error, error_size, e.c_str()); return 0; }
+
+    tun::RecommendRequest req{};
+    req.game = in->game;
+    req.discipline = disc;
+    req.vehicle = vehicle;
+    req.has_cg_height = in->has_cg_height != 0;
+    req.cg_height_m = in->cg_height_m;
+    req.has_tire_temps = in->has_tire_temps != 0;
+    req.tire_temp_front_c = in->tire_temp_front_c;
+    req.tire_temp_rear_c = in->tire_temp_rear_c;
+    req.has_baseline = in->has_baseline != 0;
+    if (req.has_baseline) {
+      if (in->baseline.struct_size < static_cast<int>(sizeof(atlas_setup_values))) {
+        copy_error(error, error_size, "invalid baseline.struct_size");
+        return 0;
+      }
+      to_setup_values(in->baseline, req.baseline);
+    }
+    req.has_target_speed = in->has_target_speed != 0;
+    req.target_speed_kph = in->target_speed_kph;
+    req.has_redline = in->has_redline != 0;
+    req.redline_rpm = in->redline_rpm;
+    req.gear_count = in->gear_count;
+    req.require_verified_game_sliders = (in->flags & ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS) != 0u;
+    req.upgrade_compatibility = in->upgrade_compatibility;
+
+    tun::RecommendResponse resp{};
+    const bool ok = tun::recommend(req, resp, e);
+    atlas_recommend_result r; std::memset(&r, 0, sizeof r);
+    if (!ok) {
+      // Preserve Unavailable (soft rejection) vs hard Error.
+      r.status = (resp.status == tun::RecommendStatus::Unavailable) ? ATLAS_RECOMMEND_UNAVAILABLE : ATLAS_RECOMMEND_ERROR;
+      put_text_limited(r.rejection_reason, sizeof r.rejection_reason, resp.rejection_reason.empty() ? e : resp.rejection_reason);
+      put_text_limited(r.summary, sizeof r.summary, "Recommendation rejected.");
+      store_output(out, r, n, caller_size);
+      copy_error(error, error_size, e.c_str());
+      return resp.status == tun::RecommendStatus::Unavailable ? 1 : 0;
+    }
+    r.status = static_cast<int>(resp.status);
+    r.ranges_verified = resp.ranges_verified ? 1 : 0;
+    r.physical_analysis_complete = resp.physical_analysis_complete ? 1 : 0;
+    r.parameter_count = static_cast<int>(std::min<std::size_t>(resp.parameters.size(), ATLAS_RECOMMEND_MAX_PARAMS));
+    for (int i = 0; i < r.parameter_count; ++i) fill_parameter_result(resp.parameters[static_cast<std::size_t>(i)], r.parameters[i]);
+    r.warning_count = static_cast<int>(std::min<std::size_t>(resp.warnings.size(), ATLAS_RECOMMEND_MAX_WARNINGS));
+    for (int i = 0; i < r.warning_count; ++i) put_text_limited(r.warnings[i], ATLAS_RECOMMEND_TEXT, resp.warnings[static_cast<std::size_t>(i)]);
+    put_text_limited(r.summary, sizeof r.summary, resp.summary);
+    put_text_limited(r.rejection_reason, sizeof r.rejection_reason, resp.rejection_reason);
+    store_output(out, r, n, caller_size);
+    return 1;
+  } catch (const std::bad_alloc&) {
+    zero_output(out, n, caller_size); copy_error(error, error_size, "internal error: allocation failure"); return 0;
+  } catch (...) {
+    zero_output(out, n, caller_size); copy_error(error, error_size, "internal error"); return 0;
+  }
+}
+
+extern "C" int atlas_gearing_analyze(int game, const atlas_gearing_input* in, atlas_gearing_analysis* out, char* error, std::size_t error_size) {
+  copy_error(error, error_size, "");
+  if (in == nullptr || out == nullptr) { copy_error(error, error_size, "null ABI argument"); return 0; }
+  std::size_t n = 0; int caller_size = 0;
+  if (!output_extent(out, n, caller_size, error, error_size)) return 0;
+  zero_output(out, n, caller_size);
+  try {
+    if (in->struct_size < static_cast<int>(sizeof(atlas_gearing_input))) {
+      copy_error(error, error_size, "invalid struct_size: input struct is smaller than atlas_gearing_input");
+      return 0;
+    }
+    if (in->reserved != 0) { copy_error(error, error_size, "reserved field must be zero"); return 0; }
+    ad::GameAdapter a; std::string e;
+    if (!ad::make_adapter(static_cast<ad::GameId>(game), a, e) || !ad::require_feature(a, ad::Feature::Gearing, e)) {
+      copy_error(error, error_size, e.c_str()); return 0;
+    }
+    p2::Drivetrain drivetrain;
+    if (!to_drivetrain(in->drivetrain, drivetrain)) { copy_error(error, error_size, "invalid gearing input: drivetrain"); return 0; }
+    atlas::phase3::GearingInput gin{in->redline_rpm, in->tire_diameter_m, in->gear_count, in->target_speed_kph, in->torque_nm, drivetrain};
+    tun::GearingAnalysis analysis{};
+    if (!tun::analyze_gearing_kinematics(gin, nullptr, analysis, e)) { copy_error(error, error_size, e.c_str()); return 0; }
+    atlas_gearing_analysis r; std::memset(&r, 0, sizeof r);
+    r.gear_count = analysis.gear_count;
+    r.final_drive = analysis.final_drive;
+    r.predicted_top_speed_kph = analysis.predicted_top_speed_kph;
+    r.mean_spacing = analysis.mean_spacing;
+    r.spacing_spread = analysis.spacing_spread;
+    r.traction_warning = analysis.traction_warning ? 1 : 0;
+    r.power_band_warning = analysis.power_band_warning ? 1 : 0;
+    for (int i = 0; i < analysis.gear_count && i < 8; ++i) {
+      r.ratios[i] = analysis.ratios[i];
+      r.overall[i] = analysis.overall[i];
+      r.speed_at_redline_kph[i] = analysis.speed_at_redline_kph[i];
+      r.rpm_at_target_speed[i] = analysis.rpm_at_target_speed[i];
+    }
+    for (int i = 0; i < analysis.gear_count - 1 && i < 7; ++i) r.spacing_ratio[i] = analysis.spacing_ratio[i];
+    put_text_limited(r.notes, sizeof r.notes, analysis.notes);
+    store_output(out, r, n, caller_size);
+    return 1;
+  } catch (const std::bad_alloc&) {
+    zero_output(out, n, caller_size); copy_error(error, error_size, "internal error: allocation failure"); return 0;
+  } catch (...) {
+    zero_output(out, n, caller_size); copy_error(error, error_size, "internal error"); return 0;
+  }
+}

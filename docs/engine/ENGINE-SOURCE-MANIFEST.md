@@ -3,10 +3,9 @@
 ## Import identity
 
 - Package: `ATLAS-D.B.P Engine`
-- Engine version: `0.7.0-adapters-abi2`
-- Source commit: `4d4aceba98d9cdad525aa187407eda03a3e91472`
-- Source Git tree: `79fc3ec984eab9cdbba06edb8a773d3cbbdba35c`
-- Public ABI: C ABI v2 (`include/atlas_engine.h`)
+- Engine version: `0.8.0-tuning-intelligence-abi3`
+- Source commit: evolved in-repo (Phase 5 Tuning Intelligence)
+- Public ABI: C ABI v3 (`include/atlas_engine.h`; v1/v2 preserved)
 - Language: C++17 implementation; C11-compatible public header
 - Build product: one static library (`atlas_engine`)
 - Import policy: engine source files are copied unchanged; the upstream `.git` directory is intentionally excluded from the application repository.
