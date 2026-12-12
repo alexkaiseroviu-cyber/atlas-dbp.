@@ -39,3 +39,6 @@ dist-web/
 *.jks
 *.p12
 *.mobileprovision
+
+# Expo
+.expo/

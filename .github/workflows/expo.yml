@@ -1,4 +1,4 @@
-name: Expo validation
+name: ATLAS Studio validation
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: expo-validation
+  group: atlas-studio-validation
   cancel-in-progress: false
 
 jobs:
@@ -25,12 +25,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript validation
         run: npm run typecheck
-      - name: Physical unit boundary tests
-        run: npm run test:units
-      - name: Domain, persistence, workspace, interaction, and accessibility tests
-        run: npm run test:domain && npm run test:workspace && npm run test:interaction && npm run test:a11y
+      - name: Geometry / export / capture / reconstruction tests
+        run: npm test
       - name: Expo configuration validation
         run: npx expo config --type public
+      - name: Web bundle export
+        run: npm run export:web
       - name: Android bundle export
         run: npm run export:android
       - name: iOS bundle export
