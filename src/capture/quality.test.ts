@@ -45,6 +45,7 @@ const firstFramePixels = assessFrameQuality({
   metricsFromPixels: true,
 });
 assert.equal(firstFramePixels.accepted, true, 'first frame without similarity measurement should not be rejected');
+assert.equal(firstFramePixels.overlapHint, null, 'first frame must not invent a histogram similarity value');
 
 const lowSimilarity = assessFrameQuality({
   width: 1280,

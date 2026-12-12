@@ -64,9 +64,9 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
         ? input.overlapWithPrevious
         : undefined;
   const hasSimilarity = typeof similarityRaw === 'number';
-  const similarityHint = clamp01(hasSimilarity ? similarityRaw! : 0.6);
+  const similarityHint = hasSimilarity ? clamp01(similarityRaw!) : null;
 
-  if (metricsFromPixels && hasSimilarity && similarityHint > 0.92) {
+  if (metricsFromPixels && similarityHint !== null && similarityHint > 0.92) {
     issues.push(
       'Frame looks nearly identical to the previous sample (histogram similarity) — take a larger step around the object.',
     );
@@ -77,7 +77,7 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
   }
 
   // Near-duplicate advisory can still reject when extremely similar; low similarity does not reject.
-  const similarityOk = !metricsFromPixels || !hasSimilarity || similarityHint <= 0.92;
+  const similarityOk = !metricsFromPixels || similarityHint === null || similarityHint <= 0.92;
   const accepted = resolutionOk && sharpnessOk && exposureOk && similarityOk;
 
   return {
@@ -85,8 +85,7 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
     exposureScore: round2(exposureScore),
     sharpnessOk,
     exposureOk,
-    // Stored for UI continuity; represents histogram similarity when measured.
-    overlapHint: round2(similarityHint),
+    overlapHint: similarityHint === null ? null : round2(similarityHint),
     accepted,
     issues,
   };

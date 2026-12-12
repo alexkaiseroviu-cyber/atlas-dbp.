@@ -224,7 +224,8 @@ export function ScanScreen({
                 {frame.width}×{frame.height} · blur {frame.quality.blurScore} · exposure {frame.quality.exposureScore}
               </Text>
               <Text style={{ color: colors.textDim, fontSize: 11 }}>
-                {frame.state === 'development_fixture' ? 'Development fixture' : 'Captured'} · hist-sim {frame.quality.overlapHint}
+                {frame.state === 'development_fixture' ? 'Development fixture' : 'Captured'} · hist-sim{' '}
+                {frame.quality.overlapHint === null ? 'n/a' : frame.quality.overlapHint}
               </Text>
               {frame.quality.issues.map((issue) => (
                 <Text key={issue} style={{ color: colors.warning, fontSize: 11 }}>{issue}</Text>
