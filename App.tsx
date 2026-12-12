@@ -9,6 +9,7 @@ import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVeh
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { validateTuningRequest } from './src/domain';
 import { LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
+import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
 import {
   APP_VERSION, ENGINE_ABI_VERSION, ENGINE_SOURCE_VERSION, PRIMARY_DESTINATIONS, SUPPORTED_GAMES, UPGRADE_CATEGORIES,
   buildRecordSignature, commitSetup, diffLists, diffParameterMaps, diffRevisionViews, engineDiscipline, migrateUpgrades, navSelection, parseWorkspaceDocument, revisionViews,
@@ -238,6 +239,7 @@ export default function App() {
   const [exportText, setExportText] = useState('');
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
+  const [legalId, setLegalId] = useState<LegalId | null>(null);
   const [sessionLabel, setSessionLabel] = useState('');
   const [sessionTime, setSessionTime] = useState('');
   const [draft, setDraft] = useState<DraftVehicle>(EMPTY_DRAFT);
@@ -847,6 +849,15 @@ export default function App() {
         ])} />
       </Card>)}
     </>;
+  } else if (legalId) {
+    const document = LEGAL_DOCUMENTS.find(item => item.id === legalId);
+    body = document ? <>
+      {header('SETTINGS', document.title, 'This text is stored in the app. Opening it does not use a network connection.')}
+      <Button title="BACK TO SETTINGS" onPress={() => setLegalId(null)} />
+      {document.sections.map(section => <Card key={section.heading}><AppText style={styles.cardHeading}>{section.heading}</AppText>
+        {section.paragraphs.map((paragraph, index) => <AppText key={`${section.heading}-${index}`} style={styles.smallMuted}>{paragraph}</AppText>)}
+      </Card>)}
+    </> : <Button title="BACK TO SETTINGS" onPress={() => setLegalId(null)} />;
   } else {
     const runtimeVersion = engineCapabilities?.available ? `${engineCapabilities.engineVersion || 'unread'} · ABI ${engineCapabilities.abiVersion ?? '—'}` : 'Not loaded in this JavaScript runtime';
     body = <>
@@ -861,7 +872,9 @@ export default function App() {
         <Button title="EXPORT BACKUP" onPress={openExport} />
         <Button title="IMPORT AND REPLACE" onPress={() => { setExportText(''); setImportError(''); setExportOpen(true); }} />
         <Button title="ERASE LOCAL WORKSPACE" variant="danger" onPress={resetWorkspace} /></Card>
-      <Card><Label>Privacy</Label><AppText style={styles.smallMuted}>ATLAS-D.B.P does not create an account, open a network connection, sync to a cloud, collect telemetry, send analytics, or use a remote database. Records stay in on-device storage until you copy an export yourself.</AppText></Card>
+      <Card><Label>Privacy</Label><AppText style={styles.smallMuted}>ATLAS-D.B.P does not create an account, open a network connection, sync to a cloud, collect telemetry, send analytics, or use a remote database. Records stay in on-device storage until you copy an export yourself. The documents below are drafts and include unfilled owner fields.</AppText>
+        {LEGAL_DOCUMENTS.map(document => <Button key={document.id} title={document.title.toUpperCase()} onPress={() => setLegalId(document.id)} />)}
+      </Card>
       <Card><Label>Diagnostics</Label>
         <AppText style={styles.smallMuted}>Application {APP_VERSION}</AppText>
         <AppText style={styles.smallMuted}>Engine source contract {ENGINE_SOURCE_VERSION} · ABI {ENGINE_ABI_VERSION}</AppText>
@@ -884,7 +897,7 @@ export default function App() {
     </ScrollView>
     {preferences.onboardingComplete ? <View style={styles.bottomNav}>{navItems.map(item => {
       const selected = navSelection(screen) === item.key;
-      return <Pressable key={item.key} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected }} onPress={() => setScreen(item.key)} style={styles.navItem}>
+      return <Pressable key={item.key} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected }} onPress={() => { setLegalId(null); setScreen(item.key); }} style={styles.navItem}>
         <View style={[styles.navGlyph, selected && styles.navGlyphActive]}><AppText style={styles.navGlyphText}>{item.label.slice(0, 1)}</AppText></View>
         <AppText style={[styles.navLabel, selected && styles.navLabelActive]}>{item.label === 'LAPS' ? 'LAPS' : item.label}</AppText>
       </Pressable>;

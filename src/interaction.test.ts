@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LEGAL_DOCUMENTS, OWNER_PLACEHOLDER } from './legal.ts';
 import {
   PRIMARY_DESTINATIONS, buildRecordSignature, commitSetup, diffRevisionViews, navSelection,
   parseWorkspaceDocument, revisionViews, workspaceExport,
@@ -43,5 +45,29 @@ for (const [input, pattern] of cases) {
   assert.equal(result.ok, false);
   if (!result.ok) assert.match(result.error, pattern);
 }
+
+const appSource = readFileSync('App.tsx', 'utf8');
+const config = JSON.parse(readFileSync('app.json', 'utf8'));
+assert.equal(config.expo.ios.infoPlist.ITSAppUsesNonExemptEncryption, false);
+assert.equal(config.expo.ios.privacyManifests.NSPrivacyTracking, false);
+const apiTypes = config.expo.ios.privacyManifests.NSPrivacyAccessedAPITypes as { NSPrivacyAccessedAPIType: string; NSPrivacyAccessedAPITypeReasons: string[] }[];
+assert.ok(apiTypes.some(item => item.NSPrivacyAccessedAPIType === 'NSPrivacyAccessedAPICategoryFileTimestamp' && item.NSPrivacyAccessedAPITypeReasons.includes('C617.1')));
+assert.ok(apiTypes.some(item => item.NSPrivacyAccessedAPIType === 'NSPrivacyAccessedAPICategoryUserDefaults' && item.NSPrivacyAccessedAPITypeReasons.includes('CA92.1')));
+const legalFiles = { privacy: 'docs/legal/PRIVACY_POLICY.md', terms: 'docs/legal/TERMS_OF_USE.md', trademark: 'docs/legal/TRADEMARK_NOTICE.md', notices: 'docs/legal/THIRD_PARTY_NOTICES.md' } as const;
+assert.match(readFileSync('docs/legal/STORE_COMPLIANCE_CHECKLIST.md', 'utf8'), /no root `LICENSE` file/);
+assert.match(appSource, /LEGAL_DOCUMENTS/);
+assert.match(appSource, /BACK TO SETTINGS/);
+for (const document of LEGAL_DOCUMENTS) {
+  const markdown = readFileSync(legalFiles[document.id], 'utf8');
+  assert.ok(markdown.includes(OWNER_PLACEHOLDER), document.id);
+  assert.ok(markdown.includes(document.title) || markdown.toLowerCase().includes(document.title), document.title);
+  for (const section of document.sections) {
+    assert.ok(markdown.includes(section.heading), section.heading);
+    for (const paragraph of section.paragraphs) assert.ok(markdown.includes(paragraph), paragraph.slice(0, 48));
+  }
+}
+const terms = LEGAL_DOCUMENTS.find(item => item.id === 'terms');
+assert.ok(terms?.sections.some(section => section.heading === 'Sim-racing and video-game use only'));
+assert.match(terms?.sections.flatMap(section => section.paragraphs).join(' ') || '', /real-world vehicle tuning, suspension, braking/);
 
 console.log('interaction tests passed');

@@ -24,6 +24,10 @@ The local Expo module bridges Swift/Objective-C++ and Kotlin/JNI to the C++17 en
 
 `eas build --profile development --platform ios`
 
+## Legal drafts
+
+`docs/legal/` holds the privacy policy, terms of use, trademark notice, third-party notices, and store checklist. Settings shows the same policy text offline. Placeholders marked `[OWNER TO FILL: …]` are unset on purpose. The repository has no root `LICENSE` file.
+
 ## Offline architecture
 
 No accounts, networking, telemetry collection, cloud sync, or remote runtime services are configured. Workspace records stay on the device.

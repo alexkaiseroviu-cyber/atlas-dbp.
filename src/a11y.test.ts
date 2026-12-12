@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const app = readFileSync('App.tsx', 'utf8');
-const sources = ['App.tsx', 'src/workspace.ts', 'src/lapAnalysis.ts', 'src/domain.ts', 'src/units.ts', 'src/persistence.ts']
+const sources = ['App.tsx', 'src/legal.ts', 'src/workspace.ts', 'src/lapAnalysis.ts', 'src/domain.ts', 'src/units.ts', 'src/persistence.ts']
   .map(path => readFileSync(path, 'utf8')).join('\n');
 
 for (const name of ['FORGE', 'DRIVE', 'PRIME']) {
