@@ -44,7 +44,16 @@ export type VehicleRecord = {
   updatedAt: number;
 };
 
-export function createUserVehicle(partial: Partial<VehicleRecord> & { gameId: GameId; manufacturer: string; model: string }): VehicleRecord {
+export type CreateUserVehicleInput =
+  Omit<Partial<VehicleRecord>, 'gameId' | 'manufacturer' | 'model'> & {
+    gameId: GameId;
+    manufacturer: string;
+    model: string;
+  };
+
+export function createUserVehicle(
+  partial: CreateUserVehicleInput
+): VehicleRecord {
   const now = Date.now();
   return {
     id: partial.id || `user-${now}-${Math.random().toString(36).slice(2, 8)}`,
