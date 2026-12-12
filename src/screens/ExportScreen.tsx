@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { AssetRecord, DestinationPreset, ExportFormat } from '../domain/types';
 import { buildExportArtifacts, EXPORT_PRESETS } from '../export/presets';
+import { byteLengthOf, shareOrDownload } from '../export/transfer';
 import { Banner, Button, Chip, Metric, Muted, Panel, SectionTitle } from '../components/ui';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -16,19 +17,24 @@ export function ExportScreen({ asset, onExported }: Props) {
   const [format, setFormat] = useState<ExportFormat>('glb');
   const [status, setStatus] = useState('');
   const [lastBytes, setLastBytes] = useState(0);
+  const [busy, setBusy] = useState(false);
   const definition = useMemo(
     () => EXPORT_PRESETS.find((item) => item.id === preset)!,
     [preset],
   );
 
   async function runExport() {
-    if (!asset) return;
+    if (!asset || busy) return;
+    setBusy(true);
+    setStatus('');
     try {
       const artifacts = buildExportArtifacts(asset.mesh, format, preset);
       let total = 0;
+      const methods: string[] = [];
       for (const artifact of artifacts) {
         total += byteLengthOf(artifact.data);
-        await shareOrDownload(artifact.fileName, artifact.mimeType, artifact.data);
+        const result = await shareOrDownload(artifact.fileName, artifact.mimeType, artifact.data);
+        methods.push(result.method);
       }
       setLastBytes(total);
       const entry = {
@@ -44,9 +50,14 @@ export function ExportScreen({ asset, onExported }: Props) {
         exportHistory: [entry, ...asset.exportHistory].slice(0, 25),
         updatedAt: Date.now(),
       });
-      setStatus(`Exported ${artifacts.map((item) => item.fileName).join(', ')} via ${definition.name} preset.`);
+      const transferLabel = methods.includes('share') ? 'share sheet' : 'download';
+      setStatus(
+        `Exported ${artifacts.map((item) => item.fileName).join(', ')} via ${definition.name} preset (${transferLabel}, ${total} bytes).`,
+      );
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -108,9 +119,14 @@ export function ExportScreen({ asset, onExported }: Props) {
           ))}
           <Chip label="STL" active={format === 'stl'} onPress={() => setFormat('stl')} />
           <Chip label="PLY" active={format === 'ply'} onPress={() => setFormat('ply')} />
-          <Chip label="USDZ (planned)" onPress={() => setStatus('USD/USDZ export is planned — use GLB today.')} />
+          <Chip label="USDZ" active={format === 'usdz'} onPress={() => setFormat('usdz')} />
+          <Chip label="USD" active={format === 'usd'} onPress={() => setFormat('usd')} />
         </View>
-        <Button label={`Export ${format.toUpperCase()}`} onPress={runExport} />
+        <Button
+          label={busy ? 'Exporting…' : `Export ${format.toUpperCase()}`}
+          onPress={runExport}
+          disabled={busy}
+        />
         {status ? <Text style={{ color: colors.text }}>{status}</Text> : null}
       </Panel>
 
@@ -124,35 +140,6 @@ export function ExportScreen({ asset, onExported }: Props) {
         ))}
       </Panel>
     </View>
-  );
-}
-
-function byteLengthOf(data: ArrayBuffer | string): number {
-  if (typeof data !== 'string') return data.byteLength;
-  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(data).byteLength;
-  return data.length;
-}
-
-async function shareOrDownload(
-  fileName: string,
-  mimeType: string,
-  data: ArrayBuffer | string,
-): Promise<void> {
-  if (Platform.OS === 'web' && typeof document !== 'undefined') {
-    const blob = typeof data === 'string'
-      ? new Blob([data], { type: mimeType })
-      : new Blob([data], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    return;
-  }
-
-  throw new Error(
-    `Native file share is not wired yet (${fileName}, ${mimeType}, ${byteLengthOf(data)} bytes prepared). Use the browser export path or an EAS build once expo-sharing is enabled.`,
   );
 }
 

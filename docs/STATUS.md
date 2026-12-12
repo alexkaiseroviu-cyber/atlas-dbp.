@@ -1,23 +1,25 @@
 # ATLAS Studio — implementation status
 
-Updated with the Phase 1–4 foundation milestone.
+Updated with the Phase 5 export / transfer / pixel-quality milestone.
 
 ## Verified (automated)
 
 - Mesh create / validate / normals / flip / center / scale / decimate
-- Capture quality assessment helpers + coverage guidance (live camera photometric scores are provisional / resolution-based until pixel analysis lands)
+- Capture quality assessment helpers + coverage guidance
+- Pixel metrics (RGBA + JPEG decode) for blur / exposure / overlap histograms
 - Reconstruction job state machine + local preview pipeline completion/failure paths
-- GLB / OBJ / STL / PLY exporters + destination preset packaging
+- GLB / OBJ / STL / PLY / USDA / USDZ exporters + destination preset packaging
 - TypeScript compile + Expo config + web/android/ios JS export (CI)
 
 ## Implemented (UI + logic)
 
 - Library / Scan / Editor / Export / Settings navigation
-- Camera capture via `expo-camera` (permission-gated)
+- Camera capture via `expo-camera` with base64 pixel analysis when available
 - Fixture frame pathway for browser/dev without camera
 - Interactive editor tools (all wired to real mesh mutations)
 - Web Three.js viewport with orbit
 - On-device library persistence (`atlas.studio.library.v1`)
+- Browser download + native `expo-sharing` / `expo-file-system` transfer path
 
 ## Development fixtures (labeled in-product)
 
@@ -29,13 +31,14 @@ Updated with the Phase 1–4 foundation milestone.
 
 - Licensed cloud photogrammetry
 - ARKit / LiDAR and ARCore Depth modules
-- USD / USDZ export; FBX via licensed toolchain
+- FBX via licensed toolchain
 - Blender add-on / Unreal plugin
 - Accounts, IAP subscriptions, cloud storage
 - Native expo-gl viewport parity
+- Embedded texture maps inside USDZ (current USDZ carries USDA display color only)
 
 ## Blockers
 
 1. Commercial reconstruction engine license selection + owner approval before paid infra
-2. Physical-device verification requires EAS builds installed on phones
+2. Physical-device verification requires EAS builds installed on phones (see `docs/DEVICE.md`)
 3. Apple team / Play Console credentials for store builds (owner-provided when ready)

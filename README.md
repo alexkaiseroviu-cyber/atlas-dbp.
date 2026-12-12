@@ -34,11 +34,13 @@ Expo Go can load the JS UI. Camera works where the browser/device grants permiss
 | Mesh edit (normals, decimate, pivot, scale, materials) | Implemented |
 | WebGL 3D viewport (web) | Implemented |
 | Asset library (on-device) | Implemented |
-| Export GLB / OBJ / STL / PLY | Implemented |
-| Destination presets (Blender/UE/Unity/Godot) | Implemented (transfer via files) |
+| Export GLB / OBJ / STL / PLY / USDA / USDZ | Implemented |
+| Destination presets (Blender/UE/Unity/Godot) | Implemented (share / download) |
+| Native share sheet (`expo-sharing`) | Implemented |
+| Pixel capture quality metrics | Implemented (JPEG sample analysis) |
 | Auth / IAP / paid cloud | Planned — not activated |
 | ARKit / ARCore / LiDAR | Planned |
-| USD/USDZ / FBX | Planned (FBX only with licensed tooling) |
+| FBX | Planned (licensed tooling only) |
 
 ## Architecture
 
@@ -51,7 +53,9 @@ The previous offline Forza tuning workstation (ATLAS-D.B.P) is preserved under:
 - `legacy/workstation/` — Expo app + C++ engine bridge sources
 - `legacy-native/` — SwiftUI / Jetpack Compose reference trees
 
-## EAS
+## EAS (physical phones)
+
+See `docs/DEVICE.md`.
 
 ```bash
 npx eas-cli build --profile development --platform android

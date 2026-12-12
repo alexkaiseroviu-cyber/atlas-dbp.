@@ -9,6 +9,11 @@ import type {
 } from '../domain/types';
 import { describePathway } from '../domain/capabilities';
 import { assessFrameQuality, nextCaptureGuidance } from '../capture/quality';
+import {
+  analyzeJpegBase64,
+  histogramFromMetrics,
+  type LuminanceHistogram,
+} from '../capture/pixelMetrics';
 import { useTheme } from '../theme/ThemeProvider';
 import { Banner, Button, Chip, Metric, Muted, Panel, SectionTitle } from '../components/ui';
 
@@ -35,9 +40,11 @@ export function ScanScreen({
 }: Props) {
   const { colors } = useTheme();
   const cameraRef = useRef<CameraView>(null);
+  const previousHistogramRef = useRef<LuminanceHistogram | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  const [metricsMode, setMetricsMode] = useState<'pixels' | 'provisional'>('provisional');
   const guidance = useMemo(
     () => nextCaptureGuidance(session.frames.length, session.coveragePercent),
     [session.frames.length, session.coveragePercent],
@@ -53,21 +60,57 @@ export function ScanScreen({
     setCaptureError(null);
     try {
       const photo = await cameraRef.current?.takePictureAsync({
-        quality: 0.8,
+        quality: 0.7,
         skipProcessing: false,
+        base64: true,
       });
       if (!photo?.uri) throw new Error('Camera returned no image.');
-      // Photometric metrics are not derived from pixels yet — resolution-only provisional gate.
-      const quality = assessFrameQuality({
-        width: photo.width || 1280,
-        height: photo.height || 720,
-        metricsFromPixels: false,
-      });
+      const width = photo.width || 1280;
+      const height = photo.height || 720;
+
+      let quality;
+      if (photo.base64) {
+        try {
+          const metrics = analyzeJpegBase64(photo.base64, previousHistogramRef.current);
+          previousHistogramRef.current = histogramFromMetrics(metrics);
+          setMetricsMode('pixels');
+          quality = assessFrameQuality({
+            width,
+            height,
+            sharpness: metrics.sharpness,
+            meanLuminance: metrics.meanLuminance,
+            overlapWithPrevious: metrics.overlapWithPrevious,
+            metricsFromPixels: true,
+          });
+        } catch (analysisError) {
+          setMetricsMode('provisional');
+          quality = assessFrameQuality({
+            width,
+            height,
+            metricsFromPixels: false,
+          });
+          quality = {
+            ...quality,
+            issues: [
+              ...quality.issues,
+              `Pixel analysis failed (${analysisError instanceof Error ? analysisError.message : 'unknown'}) — resolution gate only.`,
+            ],
+          };
+        }
+      } else {
+        setMetricsMode('provisional');
+        quality = assessFrameQuality({
+          width,
+          height,
+          metricsFromPixels: false,
+        });
+      }
+
       onAddFrame({
         id: `frame-${Date.now().toString(36)}`,
         uri: photo.uri,
-        width: photo.width || 1280,
-        height: photo.height || 720,
+        width,
+        height,
         createdAt: Date.now(),
         quality,
         state: 'implemented',
@@ -88,6 +131,14 @@ export function ScanScreen({
       overlapWithPrevious: accepted ? 0.62 : 0.2,
       metricsFromPixels: true,
     });
+    previousHistogramRef.current = histogramFromMetrics({
+      meanLuminance: quality.exposureScore > 0 ? (accepted ? 0.5 : 0.05) : 0.5,
+      sharpness: accepted ? 0.78 : 0.15,
+      sampleWidth: 8,
+      sampleHeight: 8,
+      metricsFromPixels: true,
+    });
+    setMetricsMode('pixels');
     onAddFrame({
       id: `fixture-${Date.now().toString(36)}`,
       uri: `fixture://guided-${session.frames.length + 1}`,
@@ -97,6 +148,12 @@ export function ScanScreen({
       quality,
       state: 'development_fixture',
     });
+  }
+
+  function clearFrames() {
+    previousHistogramRef.current = null;
+    setMetricsMode('provisional');
+    onClearFrames();
   }
 
   const cameraReady = !!permission?.granted;
@@ -118,6 +175,9 @@ export function ScanScreen({
           <Metric label="Accepted" value={String(acceptedCount)} />
           <Metric label="Coverage" value={`${session.coveragePercent}%`} />
         </View>
+        <Muted>
+          Quality gate: {metricsMode === 'pixels' ? 'pixel-derived blur / exposure / overlap' : 'resolution provisional (awaiting pixel sample)'}
+        </Muted>
         <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '600' }}>{guidance}</Text>
       </Panel>
 
@@ -150,7 +210,7 @@ export function ScanScreen({
         <Button label={busy ? 'Capturing…' : 'Capture frame'} onPress={captureReal} disabled={busy || !cameraReady} />
         <Button label="Add fixture frame" variant="secondary" onPress={() => addFixtureFrame(true)} />
         <Button label="Add reject fixture" variant="secondary" onPress={() => addFixtureFrame(false)} />
-        <Button label="Clear frames" variant="danger" onPress={onClearFrames} />
+        <Button label="Clear frames" variant="danger" onPress={clearFrames} />
       </View>
 
       <Panel>

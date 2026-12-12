@@ -4,6 +4,8 @@ import { exportGlb, exportGltfJson } from './glb';
 import { exportObj, exportMtl } from './obj';
 import { exportStlBinary } from './stl';
 import { exportPly } from './ply';
+import { exportUsda, exportUsdz } from './usd';
+import { createStoreZip } from './zipStore';
 import { buildExportArtifacts } from './presets';
 
 const mesh = createIcosphereMesh('ExportSubject', 0.4, 1, 7);
@@ -32,6 +34,21 @@ const ply = exportPly(mesh);
 assert.match(ply, /^ply/m);
 assert.match(ply, /end_header/);
 
+const usda = exportUsda(mesh);
+assert.match(usda, /^#usda 1\.0/m);
+assert.match(usda, /def Mesh "Geometry"/);
+assert.match(usda, /point3f\[\] points/);
+assert.match(usda, /faceVertexIndices/);
+
+const usdz = exportUsdz(mesh);
+assert.ok(usdz.byteLength > 100);
+const usdzBytes = new Uint8Array(usdz);
+assert.equal(usdzBytes[0], 0x50);
+assert.equal(usdzBytes[1], 0x4b);
+
+const zip = createStoreZip([{ path: 'probe.txt', data: new TextEncoder().encode('atlas') }]);
+assert.ok(zip.byteLength > 30);
+
 const blenderGlb = buildExportArtifacts(mesh, 'glb', 'blender');
 assert.equal(blenderGlb.length, 1);
 assert.equal(blenderGlb[0].format, 'glb');
@@ -39,6 +56,12 @@ assert.equal(blenderGlb[0].format, 'glb');
 const objPack = buildExportArtifacts(mesh, 'obj', 'autodesk');
 assert.equal(objPack.length, 2);
 
-assert.throws(() => buildExportArtifacts(mesh, 'usdz', 'unreal'));
+const usdzPack = buildExportArtifacts(mesh, 'usdz', 'generic');
+assert.equal(usdzPack.length, 1);
+assert.equal(usdzPack[0].format, 'usdz');
+
+const usdPack = buildExportArtifacts(mesh, 'usd', 'blender');
+assert.equal(usdPack.length, 1);
+assert.match(String(usdPack[0].data), /#usda/);
 
 console.log('export.test.ts passed');
