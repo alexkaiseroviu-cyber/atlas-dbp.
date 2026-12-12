@@ -1,6 +1,6 @@
 # ATLAS Studio
 
-> **Repository split:** The 3D scanning product is now **Scanwright** in `alexkaiseroviu-cyber/scanwright`. This `atlas-dbp.` repo remains the Forza tuning workstation / legacy home.
+> **Repository split:** The 3D scanning product is **C.O.R.E.** (Capture · Optimize · Refine · Export) in `alexkaiseroviu-cyber/core-scan`. This `atlas-dbp.` repo remains the Forza tuning workstation / legacy home.
 
 Professional mobile **3D scanning & asset production** platform.
 
