@@ -1,4 +1,4 @@
-import { createUserVehicle, validateVehicleRecord, importVehicleRecords } from './vehicleData';
+import { createUserVehicle, validateVehicleRecord, importVehicleRecords } from './vehicleData.ts';
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
