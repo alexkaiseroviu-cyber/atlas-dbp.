@@ -146,12 +146,16 @@ jstring JNICALL recommend(JNIEnv* env, jclass, jint game, jint discipline, jdoub
     atlas_recommend_result out{};
     out.struct_size = static_cast<int>(sizeof(out));
     char error[512] = {};
-    const int ok = atlas_recommend_tune(&in, &out, error, sizeof(error));
-    if (!ok && out.status != ATLAS_RECOMMEND_UNAVAILABLE) {
-      return jstr(env, std::string("{\"success\":false,\"error\":") + quote(error) + "}");
+    const int filled = atlas_recommend_tune(&in, &out, error, sizeof(error));
+    if (!filled && out.status != ATLAS_RECOMMEND_UNAVAILABLE) {
+      const int status = out.status == 0 ? ATLAS_RECOMMEND_ERROR : out.status;
+      return jstr(env, std::string("{\"success\":false,\"status\":") + std::to_string(status)
+                        + ",\"error\":" + quote(error) + "}");
     }
+    const bool usable = (out.status == ATLAS_RECOMMEND_SUCCESS || out.status == ATLAS_RECOMMEND_PARTIAL);
     std::ostringstream json;
-    json << "{\"success\":true,\"engineVersion\":" << quote(atlas_engine_version())
+    json << "{\"success\":" << (usable ? "true" : "false")
+         << ",\"engineVersion\":" << quote(atlas_engine_version())
          << ",\"status\":" << out.status
          << ",\"rangesVerified\":" << (out.ranges_verified ? "true" : "false")
          << ",\"physicalAnalysisComplete\":" << (out.physical_analysis_complete ? "true" : "false")
@@ -176,7 +180,12 @@ jstring JNICALL recommend(JNIEnv* env, jclass, jint game, jint discipline, jdoub
            << ",\"expectedEffect\":" << quote(p.expected_effect)
            << ",\"warning\":" << quote(p.warning) << '}';
     }
-    json << "]}";
+    json << "]";
+    if (!usable) {
+      const char* message = error[0] ? error : (out.rejection_reason[0] ? out.rejection_reason : "Recommendation unavailable.");
+      json << ",\"error\":" << quote(message);
+    }
+    json << "}";
     return jstr(env, json.str());
   } catch (const std::exception& e) { return jstr(env, std::string("{\"success\":false,\"error\":") + quote(e.what()) + "}"); }
   catch (...) { return jstr(env, "{\"success\":false,\"error\":\"Unexpected native recommendation failure.\"}"); }

@@ -434,7 +434,17 @@ export function parseWorkspaceDocument(parsed: unknown): { ok: true; document: W
   if (parsed.preferences !== undefined && !isRecord(parsed.preferences)) return { ok: false, error: 'Preferences must be an object when present.' };
   if (parsed.sessions !== undefined && !Array.isArray(parsed.sessions)) return { ok: false, error: 'Sessions, when present, must be an array of user-entered records.' };
   if (!parsed.vehicles.every(item => isRecord(item) && !blankId(item.id))) return { ok: false, error: 'A vehicle record is missing its id.' };
-  if (!parsed.tunes.every(item => isRecord(item) && !blankId(item.id) && !blankId(item.vehicleId) && isTuneValues(item.values) && (item.revisions === undefined || (Array.isArray(item.revisions) && item.revisions.every(isRevision))))) return { ok: false, error: 'A setup record is missing its id or vehicle, its values are not arrays of finite numbers or null, or a revision is malformed.' };
+  if (!parsed.tunes.every(item => {
+    if (!isRecord(item) || blankId(item.id) || blankId(item.vehicleId) || !isTuneValues(item.values)) return false;
+    if (item.revisions !== undefined && !(Array.isArray(item.revisions) && item.revisions.every(isRevision))) return false;
+    if (item.evidence !== undefined
+      && item.evidence !== 'user_entered'
+      && item.evidence !== 'engine_verified'
+      && item.evidence !== 'physical_analysis') return false;
+    if (item.engineValues !== undefined && item.engineValues !== null && normalizeEngineValues(item.engineValues) === null) return false;
+    if (item.intelligenceSnapshot !== undefined && item.intelligenceSnapshot !== null && normalizeIntelligenceSnapshot(item.intelligenceSnapshot) === null) return false;
+    return true;
+  })) return { ok: false, error: 'A setup record is missing its id or vehicle, its values are not arrays of finite numbers or null, a revision is malformed, or intelligence provenance is invalid.' };
   if (Array.isArray(parsed.sessions) && !parsed.sessions.every(item => isRecord(item) && item.source === 'user_entered' && typeof item.id === 'string')) return { ok: false, error: 'A session record is not marked user_entered.' };
   return {
     ok: true,

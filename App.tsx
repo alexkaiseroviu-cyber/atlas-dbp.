@@ -762,13 +762,19 @@ export default function App() {
     const draftTune = {
       vehicleId: vehicle.id, buildId: build.id, buildSignature: currentSignature,
       name: existing?.name || `${vehicle.make} ${vehicle.model} · ${discipline}`,
-      game: vehicle.game, discipline, values: parsed, notes: existing?.notes || '', evidence: 'user_entered' as const, engineValues: null,
+      game: vehicle.game, discipline, values: parsed, notes: existing?.notes || '',
+      // Typed values remain user-entered. Preserve attached engine provenance instead of wiping it.
+      evidence: existing?.evidence === 'engine_verified' || existing?.evidence === 'physical_analysis'
+        ? existing.evidence
+        : 'user_entered' as const,
+      engineValues: existing?.engineValues ?? null,
+      intelligenceSnapshot: existing?.intelligenceSnapshot ?? null,
     };
     const next = commitSetup(existing, draftTune, Date.now(), uid());
     setValues(parsed);
     setTunes(old => existing ? old.map(item => item.id === existing.id ? next : item) : [next, ...old]);
     setActiveTuneId(next.id);
-    Alert.alert(existing ? 'Setup updated' : 'Setup saved', 'Stored on this device as user-entered values. No game range or lap-time claim was added.');
+    Alert.alert(existing ? 'Setup updated' : 'Setup saved', 'Typed fields stored as user-entered values. Attached engine provenance was preserved when present.');
   };
   const loadTune = (tune: Tune) => {
     const target = vehicles.find(item => item.id === tune.vehicleId);
@@ -1340,7 +1346,16 @@ export default function App() {
           {stale ? <Notice>BUILD MISMATCH · The recorded parts changed after this setup was saved.</Notice> : null}
           {tune.engineValues ? <AppText style={styles.smallMuted}>Separate engine values are attached. They are not mixed into the typed fields.</AppText> : null}
           {tune.intelligenceSnapshot ? <AppText style={styles.smallMuted}>Intelligence provenance: {tune.intelligenceSnapshot.classification} · ABI {tune.intelligenceSnapshot.abiVersion} · {tune.intelligenceSnapshot.parameters.length} parameters</AppText> : null}
-          <View style={styles.buttonRow}><Button title="OPEN IN TUNE" compact stretch onPress={() => loadTune(tune)} /><Button title="DUPLICATE" compact stretch onPress={() => { const copy = commitSetup(null, { ...tune, name: `${tune.name} copy`, evidence: 'user_entered' }, Date.now(), uid()); setTunes(old => [copy, ...old]); }} /></View>
+          <View style={styles.buttonRow}><Button title="OPEN IN TUNE" compact stretch onPress={() => loadTune(tune)} /><Button title="DUPLICATE" compact stretch onPress={() => {
+            const copy = commitSetup(null, {
+              ...tune,
+              name: `${tune.name} copy`,
+              evidence: tune.evidence || 'user_entered',
+              engineValues: tune.engineValues ?? null,
+              intelligenceSnapshot: tune.intelligenceSnapshot ?? null,
+            }, Date.now(), uid());
+            setTunes(old => [copy, ...old]);
+          }} /></View>
           <Button title={open ? 'HIDE HISTORY' : 'REVISION HISTORY'} onPress={() => setHistoryTuneId(open ? null : tune.id)} />
           {open ? (tune.revisions || []).length === 0 ? <AppText style={styles.smallMuted}>No earlier revision is stored.</AppText> : (tune.revisions || []).slice().reverse().map(revision => <View key={revision.id} style={styles.stackBlock}>
             <AppText style={styles.smallMuted}>{new Date(revision.savedAt).toLocaleString()} · {revision.reason} · {revision.name}</AppText>

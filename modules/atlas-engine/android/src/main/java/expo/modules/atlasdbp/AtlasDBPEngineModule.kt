@@ -25,6 +25,16 @@ class AtlasDBPEngineModule : Module() {
 
     AsyncFunction("recommendTune") { args: Map<String, Any?> ->
       try {
+        val game = (args["game"] as? Number)?.toInt()
+          ?: return@AsyncFunction mapOf("success" to false, "status" to 3, "error" to "Missing game identifier.")
+        val discipline = (args["discipline"] as? Number)?.toInt()
+          ?: return@AsyncFunction mapOf("success" to false, "status" to 3, "error" to "Missing discipline identifier.")
+        if (game !in 0..2) {
+          return@AsyncFunction mapOf("success" to false, "status" to 3, "error" to "Unsupported game identifier.")
+        }
+        if (discipline !in 0..8) {
+          return@AsyncFunction mapOf("success" to false, "status" to 3, "error" to "Unsupported discipline identifier.")
+        }
         @Suppress("UNCHECKED_CAST")
         val vehicle = (args["vehicle"] as? Map<String, Double>) ?: emptyMap()
         val keys = listOf("mass_kg", "front_weight_fraction", "wheelbase_m", "track_m", "tire_diameter_m", "drivetrain", "adjustable_aero", "power_kw", "torque_nm")
@@ -36,8 +46,8 @@ class AtlasDBPEngineModule : Module() {
         val paddedHas = if (hasBaseline == 1) baselineHas else IntArray(21)
         parseObject(
           AtlasEngineNative.nativeRecommendTune(
-            (args["game"] as? Number)?.toInt() ?: 0,
-            (args["discipline"] as? Number)?.toInt() ?: 0,
+            game,
+            discipline,
             vehicleValues,
             if (args["cgHeightM"] is Number) 1 else 0,
             (args["cgHeightM"] as? Number)?.toDouble() ?: 0.0,
@@ -57,7 +67,7 @@ class AtlasDBPEngineModule : Module() {
           )
         )
       } catch (error: Throwable) {
-        mapOf("success" to false, "error" to "Native recommendation failed: ${error.message ?: "library load or JNI failure"}")
+        mapOf("success" to false, "status" to 3, "error" to "Native recommendation failed: ${error.message ?: "library load or JNI failure"}")
       }
     }
 

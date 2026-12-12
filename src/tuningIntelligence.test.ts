@@ -147,17 +147,30 @@ const nonFinite = mapRecommendResult({
 assert.equal(nonFinite.ok, false);
 
 const unavailableStatus = mapRecommendResult({
-  success: true,
+  success: false,
   status: 2,
   rangesVerified: false,
   physicalAnalysisComplete: false,
   summary: 'Insufficient evidence',
   rejectionReason: 'no ranges',
   parameters: [],
+  error: 'Insufficient evidence',
 });
 assert.equal(unavailableStatus.ok, false);
 assert.equal(unavailableStatus.status, 'unavailable');
 assert.equal(unavailableStatus.classification, 'evidence_insufficient');
+
+// Bridge contract: success must agree with status (legacy success:true + unavailable is still rejected as not-ok).
+const legacyUnavailable = mapRecommendResult({
+  success: true,
+  status: 2,
+  rangesVerified: false,
+  physicalAnalysisComplete: false,
+  summary: 'Insufficient evidence',
+  parameters: [],
+});
+assert.equal(legacyUnavailable.ok, false);
+assert.equal(legacyUnavailable.status, 'unavailable');
 
 assert.equal(evidenceLabel(2), 'verified');
 assert.equal(evidenceLabel(99), null);

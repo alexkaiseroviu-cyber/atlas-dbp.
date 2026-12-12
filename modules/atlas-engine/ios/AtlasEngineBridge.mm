@@ -121,10 +121,24 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
       return @{ @"success": @NO, @"error": [NSString stringWithFormat:@"Missing or non-finite physical input: %@", key] };
     }
   }
+  if (args[@"game"] == nil || args[@"game"] == [NSNull null] || ![args[@"game"] isKindOfClass:[NSNumber class]]) {
+    return @{ @"success": @NO, @"status": @(ATLAS_RECOMMEND_ERROR), @"error": @"Missing game identifier." };
+  }
+  if (args[@"discipline"] == nil || args[@"discipline"] == [NSNull null] || ![args[@"discipline"] isKindOfClass:[NSNumber class]]) {
+    return @{ @"success": @NO, @"status": @(ATLAS_RECOMMEND_ERROR), @"error": @"Missing discipline identifier." };
+  }
+  const int game = [args[@"game"] intValue];
+  const int discipline = [args[@"discipline"] intValue];
+  if (game < 0 || game >= ATLAS_GAME_COUNT) {
+    return @{ @"success": @NO, @"status": @(ATLAS_RECOMMEND_ERROR), @"error": @"Unsupported game identifier." };
+  }
+  if (discipline < 0 || discipline >= ATLAS_DISCIPLINE_COUNT) {
+    return @{ @"success": @NO, @"status": @(ATLAS_RECOMMEND_ERROR), @"error": @"Unsupported discipline identifier." };
+  }
   atlas_recommend_input in = {};
   in.struct_size = (int)sizeof(in);
-  in.game = [args[@"game"] intValue];
-  in.discipline = [args[@"discipline"] intValue];
+  in.game = game;
+  in.discipline = discipline;
   in.vehicle.mass_kg = [vehicleIn[@"mass_kg"] doubleValue];
   in.vehicle.front_weight_fraction = [vehicleIn[@"front_weight_fraction"] doubleValue];
   in.vehicle.wheelbase_m = [vehicleIn[@"wheelbase_m"] doubleValue];
@@ -168,10 +182,15 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
   atlas_recommend_result out = {};
   out.struct_size = (int)sizeof(out);
   char error[512] = {0};
-  const int ok = atlas_recommend_tune(&in, &out, error, sizeof(error));
-  if (!ok && out.status != ATLAS_RECOMMEND_UNAVAILABLE) {
-    return @{ @"success": @NO, @"error": AtlasCString(error) };
+  const int filled = atlas_recommend_tune(&in, &out, error, sizeof(error));
+  if (!filled && out.status != ATLAS_RECOMMEND_UNAVAILABLE) {
+    return @{
+      @"success": @NO,
+      @"status": @(out.status == 0 ? ATLAS_RECOMMEND_ERROR : out.status),
+      @"error": AtlasCString(error)
+    };
   }
+  const BOOL usable = (out.status == ATLAS_RECOMMEND_SUCCESS || out.status == ATLAS_RECOMMEND_PARTIAL);
   NSMutableArray *parameters = [NSMutableArray arrayWithCapacity:(NSUInteger)out.parameter_count];
   for (int i = 0; i < out.parameter_count; ++i) {
     const atlas_parameter_result *p = &out.parameters[i];
@@ -192,8 +211,8 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
   }
   NSMutableArray *warnings = [NSMutableArray arrayWithCapacity:(NSUInteger)out.warning_count];
   for (int i = 0; i < out.warning_count; ++i) [warnings addObject:AtlasCString(out.warnings[i])];
-  return @{
-    @"success": @YES,
+  NSMutableDictionary *result = [@{
+    @"success": @(usable),
     @"engineVersion": AtlasCString(atlas_engine_version()),
     @"status": @(out.status),
     @"rangesVerified": @(out.ranges_verified != 0),
@@ -202,7 +221,12 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
     @"rejectionReason": AtlasCString(out.rejection_reason),
     @"warnings": warnings,
     @"parameters": parameters
-  };
+  } mutableCopy];
+  if (!usable) {
+    const char *message = error[0] ? error : out.rejection_reason;
+    result[@"error"] = AtlasCString(message[0] ? message : "Recommendation unavailable.");
+  }
+  return result;
 }
 
 + (NSDictionary<NSString *, id> *)analyzeGearingForGame:(NSInteger)game
