@@ -1,37 +1,59 @@
-# ATLAS-D.B.P
+# ATLAS Studio
 
-**Advanced Tuning & Lap Analytics System — Division of Bespoke Performance**
+Professional mobile **3D scanning & asset production** platform.
 
-ATLAS-D.B.P is being developed as an offline-first Expo / React Native application for iOS and Android. Supported games: Forza Horizon 5, Forza Horizon 6, and Forza Motorsport (2023).
+Capture real-world objects, reconstruct preview meshes, inspect and edit geometry, and export packages for Blender, Unreal Engine 5, Unity, Godot, and other DCC tools.
 
-## Application
+> **Honesty first:** Browser preview is not native LiDAR/ARKit/ARCore. The current reconstruction path is a **local preview pipeline** that produces real, exportable meshes and is explicitly labeled as a development fixture — not licensed photogrammetry. Cloud SfM/MVS will not be activated without your approval.
 
-Offline workstation for Forza Horizon 5, Forza Horizon 6, and Forza Motorsport (2023). Persistent areas: Garage, Tune, Compare, Setups, Lap Analysis, and Settings. Vehicle Build is opened from Garage and Tune. The garage starts empty. Specifications, parts, and tuning numbers are user-entered. There is no bundled vehicle catalog and no official slider-range table.
+## Owner workflow (smartphone-only)
 
-Physical unit conversion is only in `src/units.ts`. Workspace files use `atlas-dbp.workspace` schema 3 (`docs/WORKSPACE-FORMAT.md`), stored at `atlas.preview.v2`. Legacy `atlas.mockup.v1` is read and left in place. Corrupt data is reported and is not replaced with sample records.
+1. Development happens in GitHub + Cursor Cloud Agents (this repository).
+2. Browser UI preview: `npm run web` (Expo web).
+3. Native device testing: EAS cloud builds (`eas build --profile development`), then install on phone — no local Xcode/Android Studio required.
+4. CI validates TypeScript, domain tests, and JS bundles on every PR.
 
-The local Expo module bridges Swift/Objective-C++ and Kotlin/JNI to the C++17 engine C ABI v2. Verified-range composition passes `ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES` and is refused while ranges remain unconfirmed fixtures. A separate fixture call can show the engine's own output with that evidence label; those numbers are not written into user-entered fields. Expo Go does not load the module. Lap telemetry parsing is not in this repository; Lap Analysis does not draw stand-in traces. Gearing and aero solvers exist in the library but use unsupported calibration constants, so the workstation does not present their output.
+## Run
 
-## Run locally
+```bash
+npm install
+npm test
+npm run web
+```
 
-`npm ci` then `npx expo start`. On an iPhone, open the project in Expo Go only for the JavaScript interface. The engine module requires a development build (`eas build --profile development --platform ios`), which needs an Apple team this environment cannot provide.
+Expo Go can load the JS UI. Camera works where the browser/device grants permission. Depth/LiDAR modules are not linked yet.
 
-`npm test` runs the unit, domain, persistence, workspace, and interface regression checks. `npm run test:autolinking` checks native module discovery. `npm run test:engine` compiles and runs the C++17 engine and the app C ABI contract when CMake is installed. `npm run export:ios` and `npm run export:android` validate JavaScript bundles; they do not compile or install a native app.
+## What works now
 
-## EAS build profiles
+| Area | State |
+|------|--------|
+| Design system + navigation | Implemented |
+| Guided capture + quality gates | Implemented |
+| Device capability detection | Implemented (honest) |
+| Local preview reconstruction jobs | Fixture geometry, real job UX |
+| Mesh edit (normals, decimate, pivot, scale, materials) | Implemented |
+| WebGL 3D viewport (web) | Implemented |
+| Asset library (on-device) | Implemented |
+| Export GLB / OBJ / STL / PLY | Implemented |
+| Destination presets (Blender/UE/Unity/Godot) | Implemented (transfer via files) |
+| Auth / IAP / paid cloud | Planned — not activated |
+| ARKit / ARCore / LiDAR | Planned |
+| USD/USDZ / FBX | Planned (FBX only with licensed tooling) |
 
-`eas build --profile development --platform android`
+## Architecture
 
-`eas build --profile development --platform ios`
+See `docs/ARCHITECTURE.md`, `docs/STATUS.md`, and `docs/adr/`.
 
-## Legal drafts
+## Legacy
 
-`docs/legal/` holds the privacy policy, terms of use, trademark notice, third-party notices, and store checklist. Settings shows the same policy text offline. Placeholders marked `[OWNER TO FILL: …]` are unset on purpose. The repository has no root `LICENSE` file.
+The previous offline Forza tuning workstation (ATLAS-D.B.P) is preserved under:
 
-## Offline architecture
+- `legacy/workstation/` — Expo app + C++ engine bridge sources
+- `legacy-native/` — SwiftUI / Jetpack Compose reference trees
 
-No accounts, networking, telemetry collection, cloud sync, or remote runtime services are configured. Workspace records stay on the device.
+## EAS
 
-## Preserved native foundations
-
-The previous SwiftUI and Jetpack Compose source trees are preserved under `legacy-native/ios/` and `legacy-native/android/`. They are reference implementations and are not Expo build directories.
+```bash
+npx eas-cli build --profile development --platform android
+npx eas-cli build --profile development --platform ios
+```
