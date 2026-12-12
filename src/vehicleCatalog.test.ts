@@ -5,8 +5,8 @@ const ev = <T>(value:T|null,status:FieldEvidence<T>['status']=value===null?'MISS
 const record:VehicleCatalogRecord = {
  id:stableVehicleId('FH5','Example Motors','Example Coupe',2020),gameId:'FH5',
  manufacturer:ev('Example Motors'),model:ev('Example Coupe'),modelYear:ev(2020),displayName:ev('2020 Example Motors Example Coupe'),
- classification:ev(null),category:ev(null),dlc:ev(null),engineConfiguration:ev(null),displacementLitres:ev(null),aspiration:ev(null),drivetrain:ev(null),
- powerKilowatts:ev(null),torqueNewtonMetres:ev(null),massKilograms:ev(null),frontWeightFraction:ev(null),cylinderCount:ev(null),transmission:ev(null),gearCount:ev(null),
+ classification:ev<string>(null),category:ev<string>(null),dlc:ev<string[]>(null),engineConfiguration:ev<string>(null),displacementLitres:ev<number>(null),aspiration:ev<string>(null),drivetrain:ev<'FWD'|'RWD'|'AWD'>(null),
+ powerKilowatts:ev<number>(null),torqueNewtonMetres:ev<number>(null),massKilograms:ev<number>(null),frontWeightFraction:ev<number>(null),cylinderCount:ev<number>(null),transmission:ev<string>(null),gearCount:ev<number>(null),
  upgrades:[],conflicts:[],notes:[],recordStatus:'PARTIALLY_VERIFIED',createdAt:'2026-12-01T00:00:00.000Z',updatedAt:'2026-12-01T00:00:00.000Z'
 };
 assert(stableVehicleId('FH5','Example Motors','Example Coupe',2020)===record.id,'stable ID must be deterministic');
