@@ -16,6 +16,10 @@ export type TelemetryParserStatus = {
   reason: string;
   /** Offline hex/byte Dash inspection is available; live UDP is not. */
   offlineDashInspect: true;
+  /** Owner of the live parser work; ATLAS must not duplicate it. */
+  ownedBy: 'separate-development-agent';
+  /** Documented seam for the other agent. */
+  handoffDoc: 'docs/LAP-ANALYTICS-BOUNDARY.md';
 };
 
 export function telemetryParserStatus(): TelemetryParserStatus {
@@ -24,6 +28,8 @@ export function telemetryParserStatus(): TelemetryParserStatus {
     integration: 'not-present',
     reason: 'No live telemetry parser is present in this build. The engine C ABI does not expose lap analytics. Charts, sectors, speed, braking, acceleration, and cornering stay empty until that parser supplies measured channels. Offline Dash packet inspection does not count as a live parser.',
     offlineDashInspect: true,
+    ownedBy: 'separate-development-agent',
+    handoffDoc: 'docs/LAP-ANALYTICS-BOUNDARY.md',
   };
 }
 

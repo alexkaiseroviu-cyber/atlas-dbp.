@@ -31,14 +31,20 @@
 | Recommendation classification | Implemented · Automated-test verified |
 | Verified game ranges | Outstanding · **None** |
 | Verified vehicle catalog | Outstanding · **Empty** |
-| Lap analytics | Outstanding · **Unsupported** (owned by other agent) |
-| iOS native build | See CI / local evidence for current branch |
-| Android native build | See CI / local evidence for current branch |
+| Lap analytics | Outstanding · **Unsupported** (owned by other agent; see `docs/LAP-ANALYTICS-BOUNDARY.md`) |
+| iOS native build | CI on merge commit `44b8523` — check latest Engine integration run on `main` |
+| Android native build | CI on merge commit `44b8523`: Android NDK AAR packaging (arm64-v8a) **SUCCESS** on Engine integration run `48988413684` |
 | Physical-device verification | Outstanding |
 | Production-data verification | Outstanding |
+| Formula / math-reference fidelity | Automated-test verified (does **not** equal real-world or Forza calibration proof) |
 
 ## Application surfaces
-Garage · Build · Tune (provisional + intelligence + native compose) · Compare · Setups · Laps · Settings
+Garage · Build · Tune (intelligence primary; provisional/fixture tools secondary and collapsed) · Compare · Setups · Laps · Settings
+
+## Product gaps intentionally not fabricated
+- No invented verified Forza slider ranges
+- No invented production vehicle catalog rows
+- No duplicated live lap telemetry parser
 
 ## Offline
 No network, accounts, telemetry, or remote calculation services.

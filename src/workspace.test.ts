@@ -64,6 +64,8 @@ assert.deepEqual(PRIMARY_DESTINATIONS.length, 6);
 assert.equal(navSelection('Build'), 'Garage');
 assert.equal(navSelection('Tune'), 'Tune');
 assert.equal(telemetryParserStatus().available, false);
+assert.equal(telemetryParserStatus().ownedBy, 'separate-development-agent');
+assert.match(telemetryParserStatus().handoffDoc, /LAP-ANALYTICS-BOUNDARY/);
 assert.equal(parseLapTime('1:42.550'), 102.55);
 assert.equal(parseLapTime('nope'), null);
 assert.equal(userTimeDelta('1:42.000', '1:42.500')?.seconds, 0.5);
@@ -73,6 +75,8 @@ for (const banned of ['SAMPLE_LAPS', '1:42.550', 'gold', 'champagne', 'bronze', 
   assert.equal(app.toLowerCase().includes(banned.toLowerCase()), false, `App.tsx contains prohibited token ${banned}`);
 }
 assert.match(app, /telemetryParserStatus/);
+assert.match(app, /Unconfirmed tools|SHOW UNCONFIRMED TOOLS/);
+assert.match(app, /Integration boundary|AWAITING PARSER/);
 assert.doesNotMatch(app, /demo data/i);
 
 const tune: StoredTune = created;

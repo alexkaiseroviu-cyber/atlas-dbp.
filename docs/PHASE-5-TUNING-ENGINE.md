@@ -57,6 +57,9 @@ Optional Tune workstation fields (CG height, target speed, redline, gear count) 
 
 Recommendation classification requires actual findings: a `partial` native status alone never establishes useful physical analysis. `ok` is true only for `verified_game_recommendation` or `physical_analysis_only` with numeric physical findings.
 
+### Validation honesty
+C++ unit vectors and math-reference digests prove deterministic implementation of the documented formulas. They do **not** prove real-world vehicle correctness or verified Forza-game calibration. Unsupported heuristics remain labeled unsupported; missing CG height is never silently assumed for brake share.
+
 Legacy setups without snapshots continue to load as `user_entered`.
 
 ## C ABI additions (v3)
