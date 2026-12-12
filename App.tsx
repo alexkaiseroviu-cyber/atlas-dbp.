@@ -11,7 +11,7 @@ import { validateTuningRequest } from './src/domain';
 import { LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import {
   APP_VERSION, ENGINE_ABI_VERSION, ENGINE_SOURCE_VERSION, PRIMARY_DESTINATIONS, SUPPORTED_GAMES, UPGRADE_CATEGORIES,
-  commitSetup, diffLists, diffParameterMaps, engineDiscipline, migrateUpgrades, navSelection, parseWorkspaceDocument,
+  buildRecordSignature, commitSetup, diffLists, diffParameterMaps, diffRevisionViews, engineDiscipline, migrateUpgrades, navSelection, parseWorkspaceDocument, revisionViews,
   profileErrors, restoreSetupRevision, setupMatches, toggleSelection, upgradeCategoriesFor, vehicleMatches,
   verifiedSolutionAllowed, workspaceExport, type StoredTune, type TuneValues, type WorkspaceScreen,
 } from './src/workspace';
@@ -41,7 +41,7 @@ const MOTORSPORT_DISCIPLINES = ['Circuit · Grip Race', 'Circuit · Time Attack 
 const TABS = ['Tires', 'Gearing', 'Alignment', 'Antiroll Bars', 'Springs', 'Damping', 'Aero', 'Brake', 'Differential'];
 const PARAMS: Record<string, string[]> = {
   Tires: ['Front pressure', 'Rear pressure'],
-  Gearing: ['Final drive', '1st gear', '2nd gear', '3rd gear', '4th gear', '5th gear', '6th gear'],
+  Gearing: ['Final ratio', '1st gear', '2nd gear', '3rd gear', '4th gear', '5th gear', '6th gear'],
   Alignment: ['Front camber', 'Rear camber', 'Front toe', 'Rear toe', 'Caster'],
   'Antiroll Bars': ['Front stiffness', 'Rear stiffness'],
   Springs: ['Front spring rate', 'Rear spring rate', 'Front ride height', 'Rear ride height'],
@@ -101,7 +101,7 @@ const EMPTY_DRAFT: DraftVehicle = {
 };
 const palette = {
   bg: '#080A0D', panel: '#11161C', panel2: '#171F27', raised: '#202A34', line: '#2A3540',
-  white: '#F4F6F8', muted: '#8E9AA6', silver: '#C5CED6', titanium: '#9AA6B2', green: '#6FCB9F', red: '#E07A7A',
+  white: '#F4F6F8', muted: '#A8B3BD', silver: '#C5CED6', titanium: '#B7C2CC', green: '#6FCB9F', red: '#E07A7A', orange: '#F07840',
 };
 const styles = makeStyles();
 
@@ -109,7 +109,7 @@ function activeBuild(vehicle: Vehicle): BuildProfile {
   return vehicle.builds.find(item => item.id === vehicle.activeBuildId) || vehicle.builds[0] || EMPTY_BUILD;
 }
 function buildSignature(build: BuildProfile): string {
-  return Object.keys(build.upgrades).sort().map(key => key + ':' + [...(build.upgrades[key] || [])].sort().join(',')).join('|');
+  return buildRecordSignature(build.upgrades);
 }
 function normalizeBuild(raw: any, fallbackName: string): BuildProfile {
   return {
@@ -217,10 +217,12 @@ export default function App() {
   const [discipline, setDiscipline] = useState(HORIZON_DISCIPLINES[0]);
   const [activeTuneId, setActiveTuneId] = useState<string | null>(null);
   const [preferences, setPreferences] = useState<Preferences>({ units: 'Metric', precision: 1, haptics: true, preferredGame: 'Forza Horizon 5', onboardingComplete: false, reducedMotion: false });
-  const [compareMode, setCompareMode] = useState<'vehicles' | 'builds' | 'setups'>('vehicles');
+  const [compareMode, setCompareMode] = useState<'vehicles' | 'builds' | 'setups' | 'revisions'>('vehicles');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareBuildKeys, setCompareBuildKeys] = useState<string[]>([]);
   const [compareSetupIds, setCompareSetupIds] = useState<string[]>([]);
+  const [revisionSetupId, setRevisionSetupId] = useState<string | null>(null);
+  const [revisionPick, setRevisionPick] = useState<string[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [garageQuery, setGarageQuery] = useState('');
@@ -235,6 +237,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportText, setExportText] = useState('');
   const [importText, setImportText] = useState('');
+  const [importError, setImportError] = useState('');
   const [sessionLabel, setSessionLabel] = useState('');
   const [sessionTime, setSessionTime] = useState('');
   const [draft, setDraft] = useState<DraftVehicle>(EMPTY_DRAFT);
@@ -478,9 +481,10 @@ export default function App() {
   };
   const importWorkspace = () => {
     let parsed: unknown;
-    try { parsed = JSON.parse(importText); } catch { Alert.alert('Import failed', 'The text is not valid JSON.'); return; }
+    try { parsed = JSON.parse(importText); } catch { setImportError('The text is not valid JSON.'); Alert.alert('Import failed', 'The text is not valid JSON.'); return; }
     const result = parseWorkspaceDocument(parsed);
-    if (!result.ok) { Alert.alert('Import failed', result.error); return; }
+    if (!result.ok) { setImportError(result.error); Alert.alert('Import failed', result.error); return; }
+    setImportError('');
     const importedVehicles = migrateVehicles(result.document.vehicles);
     const importedTunes = migrateTunes(result.document.tunes);
     const importedSessions = migrateSessions(result.document.sessions);
@@ -551,7 +555,7 @@ export default function App() {
           : <><View style={styles.heroTop}><View style={styles.heroMonogram}><AppText style={styles.heroMonogramText}>{(vehicle.make || '?').slice(0, 1).toUpperCase()}</AppText></View>
             <View style={styles.heroIdentity}><Label>Active vehicle · user-entered</Label><AppText style={styles.heroName}>{vehicle.make} {vehicle.model}</AppText><AppText style={styles.pageSubtitle}>{vehicle.year || 'Year not recorded'} · {vehicle.game}</AppText></View>
             <View style={styles.classBadge}><AppText style={styles.classBadgeText}>{vehicle.pi || 'PI —'}</AppText></View></View>
-            <View style={styles.heroMetrics}><Stat value={vehicle.drivetrain} label="Drive" /><Stat value={displayPhysical(vehicle.weight, 'mass', vehicle.physicalInputUnits, preferences.units, preferences.precision)} label="Weight" /><Stat value={vehicle.front ? `${vehicle.front}%` : '—'} label="Front" /></View>
+            <View style={styles.heroMetrics}><Stat value={vehicle.drivetrain} label="Layout" /><Stat value={displayPhysical(vehicle.weight, 'mass', vehicle.physicalInputUnits, preferences.units, preferences.precision)} label="Weight" /><Stat value={vehicle.front ? `${vehicle.front}%` : '—'} label="Front" /></View>
             <View style={styles.buttonRow}><Button title="VEHICLE BUILD" onPress={() => setScreen('Build')} /><Button title="TUNE" variant="primary" onPress={() => setScreen('Tune')} /></View></>}
       </Card>
       <View style={styles.statsRow}><Stat value={String(vehicles.length).padStart(2, '0')} label="Vehicles" /><Stat value={String(tunes.length).padStart(2, '0')} label="Setups" /><Stat value={String(vehicles.reduce((count, item) => count + item.builds.length, 0)).padStart(2, '0')} label="Builds" /></View>
@@ -693,9 +697,10 @@ export default function App() {
         <Chip title="Vehicles" selected={compareMode === 'vehicles'} onPress={() => setCompareMode('vehicles')} />
         <Chip title="Builds" selected={compareMode === 'builds'} onPress={() => setCompareMode('builds')} />
         <Chip title="Setups" selected={compareMode === 'setups'} onPress={() => setCompareMode('setups')} />
+        <Chip title="Revisions" selected={compareMode === 'revisions'} onPress={() => setCompareMode('revisions')} />
       </View>
       {compareMode === 'vehicles' ? <Card><Label>Select up to four vehicles</Label>
-        {vehicles.length === 0 ? <AppText style={styles.smallMuted}>The garage is empty.</AppText> : vehicles.map(item => <Pressable key={item.id} onPress={() => setCompareIds(toggleSelection(compareIds, item.id, 4))} style={[styles.compareSelect, compareIds.includes(item.id) && styles.vehicleCardActive]}>
+        {vehicles.length === 0 ? <AppText style={styles.smallMuted}>The garage is empty.</AppText> : vehicles.map(item => <Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: compareIds.includes(item.id) }} accessibilityLabel={`${item.make} ${item.model}`} onPress={() => setCompareIds(toggleSelection(compareIds, item.id, 4))} style={[styles.compareSelect, compareIds.includes(item.id) && styles.vehicleCardActive]}>
           <AppText style={styles.upgradeCheck}>{compareIds.includes(item.id) ? '✓' : '○'}</AppText>
           <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.make} {item.model}</AppText><AppText style={styles.smallMuted}>{item.game} · {item.drivetrain}</AppText></View>
         </Pressable>)}
@@ -714,7 +719,7 @@ export default function App() {
         </View> : <AppText style={styles.smallMuted}>Select at least two vehicles to show differences. Additional selections stay as recorded facts.</AppText>}
       </Card> : null}
       {compareMode === 'builds' ? <Card><Label>Select up to four recorded builds</Label>
-        {buildChoices.map(item => <Pressable key={item.key} onPress={() => setCompareBuildKeys(toggleSelection(compareBuildKeys, item.key, 4))} style={[styles.compareSelect, compareBuildKeys.includes(item.key) && styles.vehicleCardActive]}>
+        {buildChoices.map(item => <Pressable key={item.key} accessibilityRole="checkbox" accessibilityState={{ checked: compareBuildKeys.includes(item.key) }} accessibilityLabel={item.build.name} onPress={() => setCompareBuildKeys(toggleSelection(compareBuildKeys, item.key, 4))} style={[styles.compareSelect, compareBuildKeys.includes(item.key) && styles.vehicleCardActive]}>
           <AppText style={styles.upgradeCheck}>{compareBuildKeys.includes(item.key) ? '✓' : '○'}</AppText>
           <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.build.name}</AppText><AppText style={styles.smallMuted}>{item.vehicle.make} {item.vehicle.model} · {item.vehicle.game}</AppText></View>
         </Pressable>)}
@@ -730,7 +735,7 @@ export default function App() {
         })() : <AppText style={styles.smallMuted}>Select two builds to list recorded part differences.</AppText>}
       </Card> : null}
       {compareMode === 'setups' ? <Card><Label>Select up to four setups</Label>
-        {tunes.map(item => <Pressable key={item.id} onPress={() => setCompareSetupIds(toggleSelection(compareSetupIds, item.id, 4))} style={[styles.compareSelect, compareSetupIds.includes(item.id) && styles.vehicleCardActive]}>
+        {tunes.map(item => <Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: compareSetupIds.includes(item.id) }} accessibilityLabel={item.name} onPress={() => setCompareSetupIds(toggleSelection(compareSetupIds, item.id, 4))} style={[styles.compareSelect, compareSetupIds.includes(item.id) && styles.vehicleCardActive]}>
           <AppText style={styles.upgradeCheck}>{compareSetupIds.includes(item.id) ? '✓' : '○'}</AppText>
           <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.name}</AppText><AppText style={styles.smallMuted}>{item.game} · {item.discipline} · {item.evidence === 'engine_verified' ? 'Engine verified' : 'User-entered'}</AppText></View>
         </Pressable>)}
@@ -739,10 +744,35 @@ export default function App() {
           <AppText style={styles.smallMuted}>A difference is not a performance gain. Units were not verified when the numbers were typed.</AppText>
         </View> : <AppText style={styles.smallMuted}>Select two setups to compare the numbers you saved.</AppText>}
       </Card> : null}
+      {compareMode === 'revisions' ? <Card><Label>One setup, two saved revisions</Label>
+        {tunes.length === 0 ? <AppText style={styles.smallMuted}>Save a setup before comparing its history.</AppText> : tunes.map(item => <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ selected: revisionSetupId === item.id }} accessibilityLabel={item.name} onPress={() => { setRevisionSetupId(item.id); setRevisionPick([]); }} style={[styles.compareSelect, revisionSetupId === item.id && styles.vehicleCardActive]}>
+          <AppText style={styles.upgradeCheck}>{revisionSetupId === item.id ? '✓' : '○'}</AppText>
+          <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.name}</AppText><AppText style={styles.smallMuted}>{(item.revisions || []).length} stored revision{(item.revisions || []).length === 1 ? '' : 's'} · current values included</AppText></View>
+        </Pressable>)}
+        {(() => {
+          const tune = tunes.find(item => item.id === revisionSetupId);
+          if (!tune) return <AppText style={styles.smallMuted}>Choose a setup to list its current values and earlier revisions.</AppText>;
+          const views = revisionViews(tune);
+          const picked = revisionPick.map(id => views.find(item => item.id === id)).filter(Boolean);
+          const diff = revisionPick.length === 2 ? diffRevisionViews(tune, revisionPick[0], revisionPick[1], PARAMS) : null;
+          return <View style={styles.stackBlock}><Label>Select two snapshots</Label>
+            {views.map(view => <Pressable key={view.id} accessibilityRole="checkbox" accessibilityState={{ checked: revisionPick.includes(view.id) }} accessibilityLabel={`${view.name} ${view.marker}`} onPress={() => setRevisionPick(toggleSelection(revisionPick, view.id, 2))} style={[styles.compareSelect, revisionPick.includes(view.id) && styles.vehicleCardActive]}>
+              <AppText style={styles.upgradeCheck}>{revisionPick.includes(view.id) ? '✓' : '○'}</AppText>
+              <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{view.marker === 'current' ? 'Current values' : view.marker}</AppText><AppText style={styles.smallMuted}>{view.name}</AppText></View>
+            </Pressable>)}
+            {diff ? <>
+              <Label>{diff.left.marker} versus {diff.right.marker}</Label>
+              {diff.rows.length === 0 ? <AppText style={styles.smallMuted}>The two snapshots store the same numbers.</AppText> : diff.rows.map(row => <View key={`${row.category}-${row.parameter}`} style={styles.dataRow}><AppText style={styles.smallMuted}>{row.category} · {row.parameter}</AppText><AppText style={styles.dataValue}>{row.left ?? '—'} → {row.right ?? '—'} · {row.relation}</AppText></View>)}
+              <AppText style={styles.smallMuted}>This is a difference between saved snapshots. It is not a lap-time or handling prediction.</AppText>
+            </> : <AppText style={styles.smallMuted}>{picked.length < 2 ? 'Select two snapshots of this setup.' : 'Those two selections are the same snapshot.'}</AppText>}
+          </View>;
+        })()}
+      </Card> : null}
     </>;
   } else if (screen === 'Setups') {
     body = <>
-      {header('SETUPS', 'Local library', 'Create from Tune. Rename, note, duplicate, restore, and delete stay on this device.')}
+      {header('SETUPS', 'Local library', 'Create from Tune. Rename, note, duplicate, restore, delete, and transfer the versioned workspace file.')}
+      <View style={styles.buttonRow}><Button title="EXPORT FILE" onPress={() => { setImportError(''); openExport(); }} /><Button title="IMPORT FILE" onPress={() => { setExportText(''); setImportError(''); setExportOpen(true); }} /></View>
       <View style={styles.statsRow}><Stat value={String(tunes.length).padStart(2, '0')} label="Setups" /><Stat value={String(new Set(tunes.map(item => item.game)).size).padStart(2, '0')} label="Games" /><Stat value={String(new Set(tunes.map(item => item.discipline)).size).padStart(2, '0')} label="Labels" /></View>
       <TextInput accessibilityLabel="Search setups" value={setupQuery} onChangeText={setSetupQuery} placeholder="Search name, vehicle, discipline" placeholderTextColor={palette.muted} style={styles.input} />
       <View style={styles.chipWrap}><Chip title="All games" selected={setupGame === 'All'} onPress={() => setSetupGame('All')} />{GAMES.map(game => <Chip key={game} title={shortGame(game)} selected={setupGame === game} onPress={() => setSetupGame(game)} />)}</View>
@@ -829,7 +859,7 @@ export default function App() {
       <Card><View style={styles.rowBetween}><View><AppText style={styles.cardHeading}>Haptic preference</AppText><AppText style={styles.smallMuted}>Stored locally. This build does not fire device haptics.</AppText></View><Button title={preferences.haptics ? 'ON' : 'OFF'} compact onPress={() => setPreferences(current => ({ ...current, haptics: !current.haptics }))} /></View></Card>
       <Card><Label>Data</Label><AppText style={styles.smallMuted}>{vehicles.length} vehicles · {tunes.length} setups · {sessions.length} user-entered sessions · storage {persistenceWritable ? 'writable' : 'writes held'}</AppText>
         <Button title="EXPORT BACKUP" onPress={openExport} />
-        <Button title="IMPORT AND REPLACE" onPress={() => { setExportText(''); setExportOpen(true); }} />
+        <Button title="IMPORT AND REPLACE" onPress={() => { setExportText(''); setImportError(''); setExportOpen(true); }} />
         <Button title="ERASE LOCAL WORKSPACE" variant="danger" onPress={resetWorkspace} /></Card>
       <Card><Label>Privacy</Label><AppText style={styles.smallMuted}>ATLAS-D.B.P does not create an account, open a network connection, sync to a cloud, collect telemetry, send analytics, or use a remote database. Records stay in on-device storage until you copy an export yourself.</AppText></Card>
       <Card><Label>Diagnostics</Label>
@@ -916,6 +946,7 @@ export default function App() {
             {exportText ? <TextInput accessibilityLabel="Workspace JSON export" value={exportText} editable={false} multiline selectTextOnFocus style={[styles.input, styles.exportBox]} /> : null}
             <Label>Import JSON</Label>
             <TextInput accessibilityLabel="Paste workspace JSON" value={importText} onChangeText={setImportText} multiline placeholder="Paste an atlas-dbp.workspace version 3 export" placeholderTextColor={palette.muted} style={[styles.input, styles.multilineInput]} />
+            {importError ? <Notice>{importError}</Notice> : null}
             <Button title="VALIDATE AND REPLACE" variant="danger" disabled={!importText.trim()} onPress={importWorkspace} />
           </ScrollView>
         </View>
@@ -982,7 +1013,7 @@ function makeStyles() {
     smallMuted: { color: palette.muted, fontSize: 11, lineHeight: 16 },
     vehicleState: { color: palette.silver, fontSize: 8, fontWeight: '800', letterSpacing: 0.6 },
     chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    chip: { minHeight: 40, justifyContent: 'center', borderWidth: 1, borderColor: palette.line, borderRadius: 7, paddingHorizontal: 10, backgroundColor: palette.bg },
+    chip: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: palette.line, borderRadius: 7, paddingHorizontal: 10, backgroundColor: palette.bg },
     chipSelected: { borderColor: palette.silver, backgroundColor: '#27313A' },
     chipText: { color: palette.muted, fontSize: 11, fontWeight: '700' },
     chipTextSelected: { color: palette.white },
@@ -1005,7 +1036,7 @@ function makeStyles() {
     upgradeLabel: { color: palette.white, fontSize: 11, fontWeight: '600', flex: 1 },
     disciplineGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     tabRail: { gap: 6, paddingVertical: 2 },
-    tuneTab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line, borderRadius: 7 },
+    tuneTab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line, borderRadius: 7 },
     tuneTabActive: { backgroundColor: '#27313A', borderColor: palette.silver },
     tuneTabText: { color: palette.muted, fontSize: 10, fontWeight: '800' },
     tuneTabTextActive: { color: palette.white },
@@ -1013,10 +1044,10 @@ function makeStyles() {
     manualValueInput: { width: 88, minHeight: 44, borderWidth: 1, borderColor: palette.line, borderRadius: 7, backgroundColor: palette.bg, color: palette.white, paddingHorizontal: 8, textAlign: 'right', fontSize: 14, fontWeight: '700' },
     parameterInfo: { flex: 1, gap: 2 },
     parameterName: { color: palette.white, fontSize: 13, fontWeight: '700' },
-    notice: { backgroundColor: '#161B20', borderWidth: 1, borderColor: palette.line, borderRadius: 8, padding: 10 },
+    notice: { backgroundColor: '#161B20', borderWidth: 1, borderColor: palette.line, borderLeftWidth: 3, borderLeftColor: palette.orange, borderRadius: 8, padding: 10 },
     noticeText: { color: palette.titanium, fontSize: 11, lineHeight: 16 },
     engineResults: { backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.line, borderRadius: 8, padding: 10, gap: 4 },
-    compareSelect: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: palette.line, borderRadius: 8, padding: 10 },
+    compareSelect: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: palette.line, borderRadius: 8, padding: 10 },
     stackBlock: { gap: 6, paddingTop: 6 },
     moduleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line },
     moduleName: { color: palette.white, fontSize: 12, fontWeight: '700' },
@@ -1028,7 +1059,7 @@ function makeStyles() {
     navGlyphText: { color: palette.silver, fontSize: 11, fontWeight: '800' },
     navLabel: { color: palette.muted, fontSize: 8, fontWeight: '800', letterSpacing: 0.4 },
     navLabelActive: { color: palette.white },
-    footer: { textAlign: 'center', color: '#5C6770', fontSize: 9, letterSpacing: 0.6, paddingVertical: 8 },
+    footer: { textAlign: 'center', color: palette.muted, fontSize: 9, letterSpacing: 0.6, paddingVertical: 8 },
     modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#000000C8' },
     modalSheet: { maxHeight: '94%', backgroundColor: palette.panel, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: palette.line, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 18 },
     modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette.line },

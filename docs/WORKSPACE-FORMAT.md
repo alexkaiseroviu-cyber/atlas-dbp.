@@ -5,7 +5,7 @@ Schema version: `3`
 On-device key: `atlas.preview.v2`  
 Legacy key, read and left in place: `atlas.mockup.v1`
 
-The file is JSON. Import validates the shape and asks before replacing the on-device workspace. There is no network transfer.
+The file is JSON. Import rejects the file before any on-device record changes when the root is not an object, `version` is not `3`, `format` is present but not `atlas-dbp.workspace`, vehicles or tunes are not arrays, an id is blank, setup `values` are not maps of finite numbers or null, preferences are not an object, or a session is not `user_entered`. The error text names the failed check. A valid file still asks before replacing the workspace. There is no network transfer.
 
 ## Top level
 
@@ -26,7 +26,7 @@ Identity (`make`, `model`) is required by the editor. Other specifications may b
 
 ## Setup (`tunes[]`)
 
-`id`, `vehicleId`, and `values` are required. `values` maps a tuning category to an array of numbers or nulls typed by the user. `evidence` is `user_entered` unless a future verified engine save sets `engine_verified`. `engineValues`, when present, is a separate map returned by the native engine and is not mixed into `values`. `revisions` is an array of `{ id, savedAt, name, notes, values, reason }` with `reason` of `created`, `edited`, or `restored`. Restoring a revision appends the current snapshot and does not delete history.
+`id`, `vehicleId`, and `values` are required and ids must be non-blank. `values` maps a tuning category to an array of finite numbers or null. Any other value shape is rejected. `evidence` is `user_entered` unless a future verified engine save sets `engine_verified`. `engineValues`, when present, is a separate map returned by the native engine and is not mixed into `values`. `revisions` is an array of `{ id, savedAt, name, notes, values, reason }` with `reason` of `created`, `edited`, or `restored`. Restoring a revision appends the current snapshot and does not delete history.
 
 ## Session (`sessions[]`)
 

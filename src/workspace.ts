@@ -164,6 +164,32 @@ export function diffLists(left: string[], right: string[]): { shared: string[]; 
 
 export type ParameterDiff = { category: string; parameter: string; left: number | null; right: number | null; relation: 'same' | 'different' | 'only-left' | 'only-right' };
 
+export function buildRecordSignature(upgrades: Record<string, string[]> | null | undefined): string {
+  return Object.keys(upgrades || {}).sort().map(key => `${key}:${[...((upgrades || {})[key] || [])].sort().join(',')}`).join('|');
+}
+
+export type RevisionView = { id: string; marker: string; values: TuneValues; name: string };
+
+export function revisionViews(tune: StoredTune): RevisionView[] {
+  const current: RevisionView = { id: `current:${tune.id}`, marker: 'current', values: cloneTuneValues(tune.values), name: tune.name };
+  const history = (tune.revisions || []).map(revision => ({
+    id: revision.id,
+    marker: `${revision.reason}:${revision.savedAt}`,
+    values: cloneTuneValues(revision.values),
+    name: revision.name,
+  }));
+  return [current, ...history];
+}
+
+export function diffRevisionViews(tune: StoredTune, leftId: string, rightId: string, order: Record<string, string[]>): { left: RevisionView; right: RevisionView; rows: ParameterDiff[] } | null {
+  if (leftId === rightId) return null;
+  const views = revisionViews(tune);
+  const left = views.find(item => item.id === leftId);
+  const right = views.find(item => item.id === rightId);
+  if (!left || !right) return null;
+  return { left, right, rows: diffParameterMaps(left.values, right.values, order) };
+}
+
 export function diffParameterMaps(left: TuneValues, right: TuneValues, order: Record<string, string[]>): ParameterDiff[] {
   const categories = [...new Set([...Object.keys(order), ...Object.keys(left), ...Object.keys(right)])];
   const rows: ParameterDiff[] = [];
@@ -231,15 +257,27 @@ export type WorkspaceDocument = {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
+function isTuneValues(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return Object.values(value).every(entry => Array.isArray(entry) && entry.every(item => item === null || (typeof item === 'number' && Number.isFinite(item))));
+}
+function blankId(value: unknown): boolean {
+  return typeof value !== 'string' || value.trim() === '';
+}
+function isRevision(value: unknown): boolean {
+  if (!isRecord(value) || blankId(value.id) || typeof value.name !== 'string' || !isTuneValues(value.values)) return false;
+  return value.reason === 'created' || value.reason === 'edited' || value.reason === 'restored';
+}
 
 export function parseWorkspaceDocument(parsed: unknown): { ok: true; document: WorkspaceDocument } | { ok: false; error: string } {
   if (!isRecord(parsed)) return { ok: false, error: 'Workspace export must be a JSON object.' };
   if (parsed.format !== undefined && parsed.format !== WORKSPACE_FORMAT) return { ok: false, error: `Unsupported format. Expected ${WORKSPACE_FORMAT}.` };
   if (parsed.version !== WORKSPACE_SCHEMA_VERSION) return { ok: false, error: 'Expected an ATLAS local workspace JSON export (version 3).' };
   if (!Array.isArray(parsed.vehicles) || !Array.isArray(parsed.tunes)) return { ok: false, error: 'Expected vehicles and tunes arrays.' };
+  if (parsed.preferences !== undefined && !isRecord(parsed.preferences)) return { ok: false, error: 'Preferences must be an object when present.' };
   if (parsed.sessions !== undefined && !Array.isArray(parsed.sessions)) return { ok: false, error: 'Sessions, when present, must be an array of user-entered records.' };
-  if (!parsed.vehicles.every(item => isRecord(item) && typeof item.id === 'string')) return { ok: false, error: 'A vehicle record is missing its id.' };
-  if (!parsed.tunes.every(item => isRecord(item) && typeof item.id === 'string' && typeof item.vehicleId === 'string' && isRecord(item.values))) return { ok: false, error: 'A setup record is missing its id, vehicle, or values.' };
+  if (!parsed.vehicles.every(item => isRecord(item) && !blankId(item.id))) return { ok: false, error: 'A vehicle record is missing its id.' };
+  if (!parsed.tunes.every(item => isRecord(item) && !blankId(item.id) && !blankId(item.vehicleId) && isTuneValues(item.values) && (item.revisions === undefined || (Array.isArray(item.revisions) && item.revisions.every(isRevision))))) return { ok: false, error: 'A setup record is missing its id or vehicle, its values are not arrays of finite numbers or null, or a revision is malformed.' };
   if (Array.isArray(parsed.sessions) && !parsed.sessions.every(item => isRecord(item) && item.source === 'user_entered' && typeof item.id === 'string')) return { ok: false, error: 'A session record is not marked user_entered.' };
   return {
     ok: true,

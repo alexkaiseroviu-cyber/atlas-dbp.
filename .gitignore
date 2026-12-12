@@ -27,6 +27,7 @@ captures/
 *.swo
 node_modules/
 dist/
+dist-web/
 /android/
 /ios/
 
