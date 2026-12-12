@@ -8,6 +8,7 @@ import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
+import { EMPTY_VEHICLE_CATALOG, searchVehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
 import { validateTuningRequest } from './src/domain';
 import { inspectImportedDashPacketHex, LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
@@ -256,6 +257,8 @@ export default function App() {
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [garageQuery, setGarageQuery] = useState('');
   const [garageGame, setGarageGame] = useState('All');
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogGame, setCatalogGame] = useState<VehicleGameId>('FH5');
   const [draftUnits, setDraftUnits] = useState<UnitSystem>('Metric');
   const [draftUnitsConfirmed, setDraftUnitsConfirmed] = useState(true);
   const [setupQuery, setSetupQuery] = useState('');
@@ -725,6 +728,7 @@ export default function App() {
   ]);
 
   const visibleVehicles = vehicles.filter(item => vehicleMatches(item, garageQuery, garageGame));
+  const catalogResults = searchVehicleCatalog(EMPTY_VEHICLE_CATALOG, catalogQuery, { gameId: catalogGame });
   const visibleTunes = tunes.filter(item => setupMatches(item, `${vehicles.find(v => v.id === item.vehicleId)?.make || ''} ${vehicles.find(v => v.id === item.vehicleId)?.model || ''}`, setupQuery, setupGame, setupVehicle, setupDiscipline));
   const disciplineOptions = ['All', ...new Set(tunes.map(item => item.discipline).filter(Boolean))];
   const metricRows: [string, string][] = [
@@ -752,7 +756,7 @@ export default function App() {
     body = <>
       {header('ATLAS-D.B.P', 'Local baseline', 'Choose the Forza title you work with most. Change it later in Settings. Nothing leaves this device.')}
       <Card><Label>Default game</Label><View style={styles.disciplineGrid}>{GAMES.map(game => <Chip key={game} title={game} selected={(preferences.preferredGame || 'Forza Horizon 5') === game} onPress={() => setPreferences(current => ({ ...current, preferredGame: game }))} />)}</View>
-        <Notice>There is no official vehicle catalog in this build. You enter the specifications you know. Unknown values stay blank. Engine results stay labeled with their evidence.</Notice>
+        <Notice>The embedded vehicle database is being populated from verified, redistributable sources. Until a record is verified, add your own vehicle profile. Unknown values stay blank.</Notice>
         <Button title="OPEN GARAGE" variant="primary" onPress={() => setPreferences(current => ({ ...current, onboardingComplete: true }))} /></Card>
     </>;
   } else if (screen === 'Garage') {
@@ -770,6 +774,16 @@ export default function App() {
             <View style={styles.buttonRow}><Button title="QUICK IDENTITY" onPress={() => openVehicleCreator('quick')} /><Button title="ONE-TAP RETUNE" onPress={reuseLastQuickVehicle} /></View></>}
       </Card>
       <View style={styles.statsRow}><Stat value={String(vehicles.length).padStart(2, '0')} label="Vehicles" /><Stat value={String(tunes.length).padStart(2, '0')} label="Setups" /><Stat value={String(vehicles.reduce((count, item) => count + item.builds.length, 0)).padStart(2, '0')} label="Builds" /></View>
+      <SectionTitle title="VEHICLE DATABASE" trailing={String(catalogResults.length) + ' MATCHES'} />
+      <View style={styles.chipWrap}>
+        {([{ id: 'FH5', label: 'HORIZON 5' }, { id: 'FH6', label: 'HORIZON 6' }, { id: 'FM2023', label: 'MOTORSPORT' }] as const).map(game => <Chip key={game.id} title={game.label} selected={catalogGame === game.id} onPress={() => setCatalogGame(game.id)} />)}
+      </View>
+      <TextInput accessibilityLabel="Search vehicle database" value={catalogQuery} onChangeText={setCatalogQuery} placeholder="Search verified manufacturer or model" placeholderTextColor={palette.muted} style={styles.input} />
+      {catalogResults.length === 0 ? <Notice>No verified, redistributable vehicle records are currently embedded for {catalogGame}. This database is separate from your garage; no placeholder vehicles or specifications are inserted.</Notice> : catalogResults.map(record => <Card key={record.id}>
+        <View style={styles.heroTop}><View style={styles.heroIdentity}><Label>{record.gameId} · {record.recordStatus.replace(/_/g, ' ')}</Label><AppText style={styles.cardHeading}>{record.displayName.value || ((record.manufacturer.value || 'Unknown') + ' ' + (record.model.value || 'Vehicle'))}</AppText><AppText style={styles.smallMuted}>{record.modelYear.value ?? 'Year not verified'} · {record.category.value || 'Category unavailable'}</AppText></View></View>
+        <View style={styles.heroMetrics}><Stat value={record.drivetrain.value || '—'} label="Layout" /><Stat value={record.powerKilowatts.value === null ? '—' : String(record.powerKilowatts.value)} label="kW" /><Stat value={record.massKilograms.value === null ? '—' : String(record.massKilograms.value)} label="kg" /></View>
+      </Card>)}
+
       <SectionTitle title="Filter" trailing={`${visibleVehicles.length} SHOWN`} />
       <TextInput accessibilityLabel="Search vehicles" value={garageQuery} onChangeText={setGarageQuery} placeholder="Search make, model, year, PI, drivetrain" placeholderTextColor={palette.muted} style={styles.input} />
       <View style={styles.chipWrap}><Chip title="All games" selected={garageGame === 'All'} onPress={() => setGarageGame('All')} />{GAMES.map(game => <Chip key={game} title={shortGame(game)} selected={garageGame === game} onPress={() => setGarageGame(game)} />)}</View>
