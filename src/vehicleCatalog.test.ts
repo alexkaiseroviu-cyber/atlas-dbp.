@@ -26,3 +26,25 @@ const badSource={...record,id:'bad-source',manufacturer:{...record.manufacturer,
 const rejected=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[badSource],[source]);
 assert(!rejected.committed&&rejected.rejectedCount===1,'unknown provenance must be rejected');
 console.log('vehicleCatalog tests passed');
+
+const second:VehicleCatalogRecord = { ...record, id:stableVehicleId('FH5','Example Motors','Second Coupe',2021), model:ev('Second Coupe'), modelYear:ev(2021), displayName:ev('2021 Example Motors Second Coupe') };
+const reusedSource=importVehicleCatalog(imported.catalog,[second],[]);
+assert(reusedSource.committed&&reusedSource.catalog.records.length===2,'records may reuse source metadata already in the catalog');
+const batchDuplicate=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[record,{...record}], [source]);
+assert(!batchDuplicate.committed&&batchDuplicate.duplicateCandidates.length===1,'duplicates inside a batch must be detected');
+assert(batchDuplicate.catalog.records.length===0,'duplicate batch must be atomic');
+const conflictRecord:VehicleCatalogRecord = {
+ ...record,
+ recordStatus:'CONFLICTED',
+ powerKilowatts:{value:null,status:'CONFLICTED',sourceIds:[source.id],confidence:null,limitations:'Two sources disagree.'},
+ conflicts:[{field:'powerKilowatts',candidates:[{value:320,sourceIds:[source.id]},{value:330,sourceIds:[source.id]}],detectedAt:'2026-12-01T00:00:00.000Z'}],
+};
+const conflictedImport=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[conflictRecord],[source]);
+assert(conflictedImport.committed&&conflictedImport.acceptedCount===1,'well-formed conflicted records must be preserved for review');
+assert(conflictedImport.conflicts.length===1&&conflictedImport.catalog.records[0].recordStatus==='CONFLICTED','conflict evidence must remain visible after import');
+const missingIdentity=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[{...record,manufacturer:ev<string>(null)}],[source]);
+assert(!missingIdentity.committed&&missingIdentity.rejectedCount===1,'identity fields cannot be null');
+const unstableId=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[{...record,id:'arbitrary-id'}],[source]);
+assert(!unstableId.committed&&unstableId.issues.some(issue=>issue.code==='ID_NOT_STABLE'),'record IDs must be deterministic');
+const invalidTimestamp=importVehicleCatalog(EMPTY_VEHICLE_CATALOG,[{...record,updatedAt:'yesterday'}],[source]);
+assert(!invalidTimestamp.committed&&invalidTimestamp.issues.some(issue=>issue.code==='RECORD_TIMESTAMP_INVALID'),'timestamps must be ISO-8601');
