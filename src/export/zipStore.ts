@@ -2,6 +2,8 @@
  * Minimal ZIP writer using STORE (no compression).
  * Used for USDZ packaging, which requires uncompressed entries
  * aligned to 64-byte boundaries per Apple USDZ guidance.
+ *
+ * Alignment padding uses ZIP extra-field tag 0x1986 (Apple USDZ).
  */
 
 export interface ZipEntry {
@@ -13,6 +15,8 @@ const LOCAL_HEADER = 0x04034b50;
 const CENTRAL_HEADER = 0x02014b50;
 const END_RECORD = 0x06054b50;
 const ALIGN = 64;
+/** Apple USDZ alignment extra-field tag. */
+const USDZ_PADDING_TAG = 0x1986;
 
 export function createStoreZip(entries: ZipEntry[]): ArrayBuffer {
   if (entries.length === 0) {
@@ -27,11 +31,8 @@ export function createStoreZip(entries: ZipEntry[]): ArrayBuffer {
     const nameBytes = new TextEncoder().encode(entry.path);
     const crc = crc32(entry.data);
     const size = entry.data.byteLength;
-
-    // Pad so file payload starts on a 64-byte boundary (USDZ requirement).
-    const headerBase = 30 + nameBytes.length;
-    const padding = (ALIGN - ((offset + headerBase) % ALIGN)) % ALIGN;
-    const extra = new Uint8Array(padding);
+    const extra = buildAlignmentExtra(offset, 30 + nameBytes.length);
+    const padding = extra.length;
 
     const local = new Uint8Array(30 + nameBytes.length + padding + size);
     const localView = new DataView(local.buffer);
@@ -47,11 +48,12 @@ export function createStoreZip(entries: ZipEntry[]): ArrayBuffer {
     localView.setUint16(26, nameBytes.length, true);
     localView.setUint16(28, padding, true);
     local.set(nameBytes, 30);
-    local.set(extra, 30 + nameBytes.length);
+    if (padding > 0) local.set(extra, 30 + nameBytes.length);
     local.set(entry.data, 30 + nameBytes.length + padding);
     localParts.push(local);
 
-    const central = new Uint8Array(46 + nameBytes.length + padding);
+    // Central directory omits the alignment extra field (Apple USDZ practice).
+    const central = new Uint8Array(46 + nameBytes.length);
     const centralView = new DataView(central.buffer);
     centralView.setUint32(0, CENTRAL_HEADER, true);
     centralView.setUint16(4, 20, true);
@@ -64,14 +66,13 @@ export function createStoreZip(entries: ZipEntry[]): ArrayBuffer {
     centralView.setUint32(20, size, true);
     centralView.setUint32(24, size, true);
     centralView.setUint16(28, nameBytes.length, true);
-    centralView.setUint16(30, padding, true);
+    centralView.setUint16(30, 0, true); // no extra in central dir
     centralView.setUint16(32, 0, true);
     centralView.setUint16(34, 0, true);
     centralView.setUint16(36, 0, true);
     centralView.setUint32(38, 0, true);
     centralView.setUint32(42, offset, true);
     central.set(nameBytes, 46);
-    if (padding > 0) central.set(extra, 46 + nameBytes.length);
     centralParts.push(central);
 
     offset += local.length;
@@ -102,6 +103,25 @@ export function createStoreZip(entries: ZipEntry[]): ArrayBuffer {
   }
   out.set(end, cursor);
   return out.buffer;
+}
+
+/**
+ * Build a valid ZIP extra-field record so file payload starts on a 64-byte boundary.
+ * Tag 0x1986 + 2-byte data length + zero padding.
+ */
+function buildAlignmentExtra(localHeaderOffset: number, headerBaseWithoutExtra: number): Uint8Array {
+  const current = (localHeaderOffset + headerBaseWithoutExtra) % ALIGN;
+  if (current === 0) return new Uint8Array(0);
+
+  let padding = ALIGN - current;
+  // Extra field needs at least 4 bytes for tag + size.
+  if (padding < 4) padding += ALIGN;
+
+  const extra = new Uint8Array(padding);
+  const view = new DataView(extra.buffer);
+  view.setUint16(0, USDZ_PADDING_TAG, true);
+  view.setUint16(2, padding - 4, true);
+  return extra;
 }
 
 const CRC_TABLE = (() => {

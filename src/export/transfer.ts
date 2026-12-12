@@ -1,24 +1,77 @@
 import { Platform } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
+import { createStoreZip } from './zipStore';
+
+export interface TransferArtifact {
+  fileName: string;
+  mimeType: string;
+  data: ArrayBuffer | string;
+}
 
 /**
  * Practical transfer: browser download or native share sheet.
  * Does not claim desktop DCC injection.
+ * Multi-file packages are zipped on native so companions stay together.
  */
+export async function shareOrDownloadArtifacts(
+  artifacts: TransferArtifact[],
+): Promise<{ method: 'download' | 'share'; byteLength: number; fileName: string }> {
+  if (artifacts.length === 0) {
+    throw new Error('No artifacts to transfer.');
+  }
+
+  if (Platform.OS === 'web') {
+    let total = 0;
+    for (const artifact of artifacts) {
+      const bytes = toUint8Array(artifact.data);
+      total += bytes.byteLength;
+      await downloadInBrowser(sanitizeFileName(artifact.fileName), artifact.mimeType, bytes);
+    }
+    return {
+      method: 'download',
+      byteLength: total,
+      fileName: artifacts.map((item) => item.fileName).join(', '),
+    };
+  }
+
+  if (artifacts.length === 1) {
+    const artifact = artifacts[0]!;
+    return shareNativeFile(
+      sanitizeFileName(artifact.fileName),
+      artifact.mimeType,
+      toUint8Array(artifact.data),
+    );
+  }
+
+  const zipName = packageZipName(artifacts);
+  const entries = artifacts.map((artifact) => ({
+    path: sanitizeFileName(artifact.fileName),
+    data: toUint8Array(artifact.data),
+  }));
+  const zip = createStoreZip(entries);
+  return shareNativeFile(zipName, 'application/zip', new Uint8Array(zip));
+}
+
+/** @deprecated Prefer shareOrDownloadArtifacts for multi-file safety. */
 export async function shareOrDownload(
   fileName: string,
   mimeType: string,
   data: ArrayBuffer | string,
 ): Promise<{ method: 'download' | 'share'; byteLength: number }> {
-  const bytes = toUint8Array(data);
-  const safeName = sanitizeFileName(fileName);
+  const result = await shareOrDownloadArtifacts([{ fileName, mimeType, data }]);
+  return { method: result.method, byteLength: result.byteLength };
+}
 
-  if (Platform.OS === 'web') {
-    await downloadInBrowser(safeName, mimeType, bytes);
-    return { method: 'download', byteLength: bytes.byteLength };
-  }
+export function byteLengthOf(data: ArrayBuffer | string): number {
+  return toUint8Array(data).byteLength;
+}
 
+async function shareNativeFile(
+  safeName: string,
+  mimeType: string,
+  bytes: Uint8Array,
+): Promise<{ method: 'share'; byteLength: number; fileName: string }> {
   const available = await Sharing.isAvailableAsync();
   if (!available) {
     throw new Error(
@@ -36,11 +89,7 @@ export async function shareOrDownload(
     UTI: utiForMime(mimeType, safeName),
   });
 
-  return { method: 'share', byteLength: bytes.byteLength };
-}
-
-export function byteLengthOf(data: ArrayBuffer | string): number {
-  return toUint8Array(data).byteLength;
+  return { method: 'share', byteLength: bytes.byteLength, fileName: safeName };
 }
 
 function toUint8Array(data: ArrayBuffer | string): Uint8Array {
@@ -67,7 +116,13 @@ async function downloadInBrowser(
   anchor.href = url;
   anchor.download = fileName;
   anchor.click();
-  URL.revokeObjectURL(url);
+  // Defer revoke so the browser can start the download.
+  setTimeout(() => URL.revokeObjectURL(url), 2_000);
+}
+
+function packageZipName(artifacts: TransferArtifact[]): string {
+  const first = sanitizeFileName(artifacts[0]!.fileName).replace(/\.[^.]+$/, '');
+  return `${first || 'atlas-asset'}-package.zip`;
 }
 
 function sanitizeFileName(value: string): string {
@@ -76,6 +131,7 @@ function sanitizeFileName(value: string): string {
 
 function utiForMime(mimeType: string, fileName: string): string | undefined {
   const lower = fileName.toLowerCase();
+  if (lower.endsWith('.zip') || mimeType === 'application/zip') return 'public.zip-archive';
   if (lower.endsWith('.usdz') || mimeType === 'model/vnd.usdz+zip') return 'com.pixar.universal-scene-description-mobile';
   if (lower.endsWith('.usda') || lower.endsWith('.usd')) return 'com.pixar.universal-scene-description';
   if (lower.endsWith('.glb')) return 'public.data';

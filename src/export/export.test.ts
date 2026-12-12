@@ -49,6 +49,31 @@ assert.equal(usdzBytes[1], 0x4b);
 const zip = createStoreZip([{ path: 'probe.txt', data: new TextEncoder().encode('atlas') }]);
 assert.ok(zip.byteLength > 30);
 
+// USDZ alignment extra field must use tag 0x1986 when padding is present.
+const padded = createStoreZip([
+  { path: 'a.usda', data: new TextEncoder().encode('#usda 1.0\n') },
+  { path: 'b.usda', data: new TextEncoder().encode('#usda 1.0\n') },
+]);
+const paddedBytes = new Uint8Array(padded);
+assert.equal(paddedBytes[0], 0x50);
+assert.equal(paddedBytes[1], 0x4b);
+// Scan local headers for extra tag 0x1986 when extra length > 0.
+let foundPaddingTag = false;
+let cursor = 0;
+while (cursor + 30 < paddedBytes.length) {
+  const sig = paddedBytes[cursor] | (paddedBytes[cursor + 1] << 8) | (paddedBytes[cursor + 2] << 16) | (paddedBytes[cursor + 3] << 24);
+  if (sig !== 0x04034b50) break;
+  const nameLen = paddedBytes[cursor + 26] | (paddedBytes[cursor + 27] << 8);
+  const extraLen = paddedBytes[cursor + 28] | (paddedBytes[cursor + 29] << 8);
+  const compSize = paddedBytes[cursor + 18] | (paddedBytes[cursor + 19] << 8) | (paddedBytes[cursor + 20] << 16) | (paddedBytes[cursor + 21] << 24);
+  if (extraLen >= 4) {
+    const tag = paddedBytes[cursor + 30 + nameLen] | (paddedBytes[cursor + 30 + nameLen + 1] << 8);
+    if (tag === 0x1986) foundPaddingTag = true;
+  }
+  cursor += 30 + nameLen + extraLen + compSize;
+}
+assert.equal(foundPaddingTag, true, 'expected at least one 0x1986 alignment extra field');
+
 const blenderGlb = buildExportArtifacts(mesh, 'glb', 'blender');
 assert.equal(blenderGlb.length, 1);
 assert.equal(blenderGlb[0].format, 'glb');

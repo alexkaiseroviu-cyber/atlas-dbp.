@@ -6,7 +6,7 @@ Updated with the Phase 5 export / transfer / pixel-quality milestone.
 
 - Mesh create / validate / normals / flip / center / scale / decimate
 - Capture quality assessment helpers + coverage guidance
-- Pixel metrics (RGBA + JPEG decode) for blur / exposure / overlap histograms
+- Pixel metrics (RGBA + JPEG decode) for blur / exposure; histogram similarity is advisory only
 - Reconstruction job state machine + local preview pipeline completion/failure paths
 - GLB / OBJ / STL / PLY / USDA / USDZ exporters + destination preset packaging
 - TypeScript compile + Expo config + web/android/ios JS export (CI)

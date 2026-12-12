@@ -5,12 +5,20 @@ export interface FrameQualityInput {
   meanLuminance?: number;
   /** 0–1 estimated sharpness / edge energy. */
   sharpness?: number;
-  /** Overlap estimate vs previous frame, 0–1. */
+  /**
+   * Luminance-histogram similarity vs previous frame (0–1).
+   * Advisory only — not spatial photogrammetry overlap.
+   */
+  histogramSimilarity?: number;
+  /**
+   * @deprecated Use histogramSimilarity. Kept for fixture/test call sites.
+   * When provided without histogramSimilarity, treated as histogram similarity.
+   */
   overlapWithPrevious?: number;
   width: number;
   height: number;
   /**
-   * When false/undefined, sharpness/exposure/overlap were not derived from pixels.
+   * When false/undefined, sharpness/exposure were not derived from pixels.
    * Resolution can still gate acceptance; photometric scores are marked provisional.
    */
   metricsFromPixels?: boolean;
@@ -19,6 +27,8 @@ export interface FrameQualityInput {
 /**
  * Image quality gate used during guided capture.
  * Photometric scores are only authoritative when `metricsFromPixels` is true.
+ * Histogram similarity is advisory (near-duplicate warning) and does not reject
+ * frames for "low overlap" — spatial overlap is not measured yet.
  */
 export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQuality {
   const issues: string[] = [];
@@ -27,7 +37,6 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
   const shortSide = Math.min(width, height);
   const longSide = Math.max(width, height);
 
-  // Orientation-independent resolution gate (portrait or landscape).
   const resolutionOk = shortSide >= 480 && longSide >= 640;
   if (!resolutionOk) {
     issues.push('Resolution below recommended 640×480 (either orientation).');
@@ -48,27 +57,36 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
     issues.push(mean < 0.18 ? 'Underexposed — add light or raise exposure.' : 'Overexposed — reduce exposure or glare.');
   }
 
-  const hasOverlap = typeof input.overlapWithPrevious === 'number';
-  const overlapHint = clamp01(hasOverlap ? input.overlapWithPrevious! : 0.6);
-  if (metricsFromPixels && hasOverlap) {
-    if (overlapHint < 0.35) {
-      issues.push('Low overlap with previous frame — move slower around the object.');
-    } else if (overlapHint > 0.92) {
-      issues.push('Frames nearly identical — take a larger step around the object.');
-    }
+  const similarityRaw =
+    typeof input.histogramSimilarity === 'number'
+      ? input.histogramSimilarity
+      : typeof input.overlapWithPrevious === 'number'
+        ? input.overlapWithPrevious
+        : undefined;
+  const hasSimilarity = typeof similarityRaw === 'number';
+  const similarityHint = clamp01(hasSimilarity ? similarityRaw! : 0.6);
+
+  if (metricsFromPixels && hasSimilarity && similarityHint > 0.92) {
+    issues.push(
+      'Frame looks nearly identical to the previous sample (histogram similarity) — take a larger step around the object.',
+    );
   } else if (!metricsFromPixels) {
-    issues.push('Sharpness/exposure/overlap not measured from pixels yet — provisional accept based on resolution.');
+    issues.push(
+      'Sharpness/exposure not measured from pixels yet — provisional accept based on resolution.',
+    );
   }
 
-  const overlapOk = !metricsFromPixels || !hasOverlap || overlapHint >= 0.35;
-  const accepted = resolutionOk && sharpnessOk && exposureOk && overlapOk;
+  // Near-duplicate advisory can still reject when extremely similar; low similarity does not reject.
+  const similarityOk = !metricsFromPixels || !hasSimilarity || similarityHint <= 0.92;
+  const accepted = resolutionOk && sharpnessOk && exposureOk && similarityOk;
 
   return {
     blurScore: round2(blurScore),
     exposureScore: round2(exposureScore),
     sharpnessOk,
     exposureOk,
-    overlapHint: round2(overlapHint),
+    // Stored for UI continuity; represents histogram similarity when measured.
+    overlapHint: round2(similarityHint),
     accepted,
     issues,
   };

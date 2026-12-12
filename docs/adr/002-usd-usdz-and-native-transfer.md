@@ -10,11 +10,11 @@ Phase 5 requires professional interchange formats and practical phone-to-desktop
 
 ## Decision
 
-1. Ship ASCII **USDA** and store-compressed **USDZ** writers in-app (no paid USD libraries).
+1. Ship ASCII **USDA** and **USDZ** writers in-app (no paid USD libraries). USDZ is an uncompressed ZIP (STORE method) with 64-byte aligned payloads via extra-field tag `0x1986`.
 2. USDZ contains geometry + display color factors only for now; embedded texture maps are planned.
-3. Wire **expo-file-system** + **expo-sharing** for native share sheets; keep browser blob download on web.
+3. Wire **expo-file-system** + **expo-sharing** for native share sheets; keep browser blob download on web. Multi-file exports (OBJ+MTL) are packaged as one ZIP on native.
 4. Document EAS `development` / `preview` profiles in `docs/DEVICE.md` without activating paid EAS resource classes.
-5. Add on-device JPEG pixel analysis (`jpeg-js`) for capture quality gates.
+5. Add on-device JPEG pixel analysis (`jpeg-js`) for blur/exposure; histogram similarity is advisory only (not spatial overlap).
 
 ## Consequences
 

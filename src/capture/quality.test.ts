@@ -6,7 +6,7 @@ const goodPixels = assessFrameQuality({
   height: 1080,
   sharpness: 0.8,
   meanLuminance: 0.48,
-  overlapWithPrevious: 0.62,
+  histogramSimilarity: 0.62,
   metricsFromPixels: true,
 });
 assert.equal(goodPixels.accepted, true);
@@ -23,7 +23,7 @@ const blurry = assessFrameQuality({
   height: 1080,
   sharpness: 0.1,
   meanLuminance: 0.5,
-  overlapWithPrevious: 0.6,
+  histogramSimilarity: 0.6,
   metricsFromPixels: true,
 });
 assert.equal(blurry.accepted, false);
@@ -44,7 +44,32 @@ const firstFramePixels = assessFrameQuality({
   meanLuminance: 0.5,
   metricsFromPixels: true,
 });
-assert.equal(firstFramePixels.accepted, true, 'first frame without overlap measurement should not be rejected');
+assert.equal(firstFramePixels.accepted, true, 'first frame without similarity measurement should not be rejected');
+
+const lowSimilarity = assessFrameQuality({
+  width: 1280,
+  height: 720,
+  sharpness: 0.8,
+  meanLuminance: 0.5,
+  histogramSimilarity: 0.1,
+  metricsFromPixels: true,
+});
+assert.equal(
+  lowSimilarity.accepted,
+  true,
+  'low histogram similarity must not reject — it is not spatial overlap',
+);
+
+const nearDuplicate = assessFrameQuality({
+  width: 1280,
+  height: 720,
+  sharpness: 0.8,
+  meanLuminance: 0.5,
+  histogramSimilarity: 0.97,
+  metricsFromPixels: true,
+});
+assert.equal(nearDuplicate.accepted, false);
+assert.ok(nearDuplicate.issues.some((issue) => /identical|similarity/i.test(issue)));
 
 assert.equal(estimateCoverage(0), 0);
 assert.equal(estimateCoverage(12, 24), 50);

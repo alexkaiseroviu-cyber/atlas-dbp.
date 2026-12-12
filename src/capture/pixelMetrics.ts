@@ -3,8 +3,11 @@ import jpeg from 'jpeg-js';
 export interface PixelMetrics {
   meanLuminance: number;
   sharpness: number;
-  /** Present when a previous frame luminance histogram is provided. */
-  overlapWithPrevious?: number;
+  /**
+   * Luminance-histogram similarity vs previous frame (0–1).
+   * Not spatial overlap — do not treat as photogrammetry overlap coverage.
+   */
+  histogramSimilarity?: number;
   sampleWidth: number;
   sampleHeight: number;
   metricsFromPixels: true;
@@ -17,10 +20,14 @@ export interface LuminanceHistogram {
 
 const HIST_BINS = 32;
 const MAX_ANALYSIS_EDGE = 128;
+/** Soft cap: reject decode of extremely large JPEG payloads for memory safety. */
+const MAX_JPEG_BYTES = 12 * 1024 * 1024;
 
 /**
- * Analyze JPEG (base64 or bytes) for exposure, blur proxy, and optional overlap.
- * Downsamples to at most 128px on the long edge for battery/CPU safety.
+ * Analyze JPEG (base64 or bytes) for exposure and blur proxy.
+ * Decodes then area-averages down to ≤128px long edge.
+ * Note: jpeg-js must decode fully before downsample; callers should pass
+ * camera quality ≤0.7 and treat this as a best-effort gate, not SfM overlap.
  */
 export function analyzeJpegBase64(
   base64: string,
@@ -34,6 +41,9 @@ export function analyzeJpegBytes(
   bytes: Uint8Array,
   previous?: LuminanceHistogram | null,
 ): PixelMetrics {
+  if (bytes.byteLength > MAX_JPEG_BYTES) {
+    throw new Error(`JPEG too large for on-device analysis (${bytes.byteLength} bytes).`);
+  }
   const decoded = jpeg.decode(bytes, {
     useTArray: true,
     formatAsRGBA: true,
@@ -41,7 +51,7 @@ export function analyzeJpegBytes(
   if (!decoded.width || !decoded.height || !decoded.data?.length) {
     throw new Error('JPEG decode produced empty image data.');
   }
-  const sampled = downsampleRgba(
+  const sampled = areaAverageDownsample(
     decoded.data as Uint8Array,
     decoded.width,
     decoded.height,
@@ -95,41 +105,26 @@ export function analyzeRgba(
 
   const pixelCount = width * height;
   const meanLuminance = sum / pixelCount;
-  // Normalize edge energy into a 0–1 sharpness proxy.
   const meanEdge = edgeCount > 0 ? edgeEnergy / edgeCount : 0;
   const sharpness = clamp01(meanEdge / 0.35);
 
-  let overlapWithPrevious: number | undefined;
+  let histogramSimilarity: number | undefined;
   if (previous && previous.bins.length === HIST_BINS) {
-    overlapWithPrevious = histogramIntersection(hist, previous.bins);
+    histogramSimilarity = histogramIntersection(hist, previous.bins);
   }
 
   return {
     meanLuminance: round3(meanLuminance),
     sharpness: round3(sharpness),
-    overlapWithPrevious: overlapWithPrevious === undefined ? undefined : round3(overlapWithPrevious),
+    histogramSimilarity:
+      histogramSimilarity === undefined ? undefined : round3(histogramSimilarity),
     sampleWidth: width,
     sampleHeight: height,
     metricsFromPixels: true,
   };
 }
 
-export function histogramFromMetrics(
-  metrics: PixelMetrics,
-  rgba?: Uint8Array,
-  width?: number,
-  height?: number,
-): LuminanceHistogram {
-  if (rgba && width && height) {
-    const bins = new Uint32Array(HIST_BINS);
-    for (let i = 0; i < width * height; i++) {
-      const o = i * 4;
-      const lum = (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
-      bins[Math.min(HIST_BINS - 1, Math.floor(lum * HIST_BINS))] += 1;
-    }
-    return { bins, meanLuminance: metrics.meanLuminance };
-  }
-  // Approximate uniform bin around mean when raw pixels unavailable.
+export function histogramFromMetrics(metrics: PixelMetrics): LuminanceHistogram {
   const bins = new Uint32Array(HIST_BINS);
   const center = Math.min(HIST_BINS - 1, Math.floor(metrics.meanLuminance * HIST_BINS));
   bins[center] = 100;
@@ -154,7 +149,8 @@ export function buildHistogramFromRgba(
   return { bins, meanLuminance: sum / (width * height) };
 }
 
-function downsampleRgba(
+/** Box / area-average downsample to reduce aliasing before sharpness scoring. */
+function areaAverageDownsample(
   rgba: Uint8Array,
   width: number,
   height: number,
@@ -168,16 +164,34 @@ function downsampleRgba(
   const tw = Math.max(2, Math.round(width * scale));
   const th = Math.max(2, Math.round(height * scale));
   const out = new Uint8Array(tw * th * 4);
+
   for (let y = 0; y < th; y++) {
-    const sy = Math.min(height - 1, Math.floor((y / th) * height));
+    const y0 = Math.floor((y / th) * height);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) / th) * height));
     for (let x = 0; x < tw; x++) {
-      const sx = Math.min(width - 1, Math.floor((x / tw) * width));
-      const si = (sy * width + sx) * 4;
+      const x0 = Math.floor((x / tw) * width);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) / tw) * width));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let count = 0;
+      for (let sy = y0; sy < y1 && sy < height; sy++) {
+        for (let sx = x0; sx < x1 && sx < width; sx++) {
+          const si = (sy * width + sx) * 4;
+          r += rgba[si];
+          g += rgba[si + 1];
+          b += rgba[si + 2];
+          a += rgba[si + 3];
+          count += 1;
+        }
+      }
       const di = (y * tw + x) * 4;
-      out[di] = rgba[si];
-      out[di + 1] = rgba[si + 1];
-      out[di + 2] = rgba[si + 2];
-      out[di + 3] = rgba[si + 3];
+      const denom = Math.max(1, count);
+      out[di] = Math.round(r / denom);
+      out[di + 1] = Math.round(g / denom);
+      out[di + 2] = Math.round(b / denom);
+      out[di + 3] = Math.round(a / denom);
     }
   }
   return { data: out, width: tw, height: th };

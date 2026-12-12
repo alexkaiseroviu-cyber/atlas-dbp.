@@ -10,7 +10,7 @@ export function getAppStatus(): AppStatusSnapshot {
       'Design system tokens',
       'Tab navigation shell',
       'Capture quality assessment logic',
-      'Pixel-derived blur / exposure / overlap metrics',
+      'Pixel-derived blur / exposure metrics + histogram similarity advisory',
       'Device capability detection (honest)',
       'Mesh validation / normals / decimation',
       'GLB / OBJ / STL / PLY / USDA / USDZ exporters',

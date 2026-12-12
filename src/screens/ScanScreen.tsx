@@ -44,7 +44,7 @@ export function ScanScreen({
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
-  const [metricsMode, setMetricsMode] = useState<'pixels' | 'provisional'>('provisional');
+  const [metricsMode, setMetricsMode] = useState<'pixels' | 'provisional' | 'fixture'>('provisional');
   const guidance = useMemo(
     () => nextCaptureGuidance(session.frames.length, session.coveragePercent),
     [session.frames.length, session.coveragePercent],
@@ -79,10 +79,11 @@ export function ScanScreen({
             height,
             sharpness: metrics.sharpness,
             meanLuminance: metrics.meanLuminance,
-            overlapWithPrevious: metrics.overlapWithPrevious,
+            histogramSimilarity: metrics.histogramSimilarity,
             metricsFromPixels: true,
           });
         } catch (analysisError) {
+          previousHistogramRef.current = null;
           setMetricsMode('provisional');
           quality = assessFrameQuality({
             width,
@@ -98,6 +99,7 @@ export function ScanScreen({
           };
         }
       } else {
+        previousHistogramRef.current = null;
         setMetricsMode('provisional');
         quality = assessFrameQuality({
           width,
@@ -128,17 +130,11 @@ export function ScanScreen({
       height: accepted ? 1200 : 240,
       sharpness: accepted ? 0.78 : 0.15,
       meanLuminance: accepted ? 0.5 : 0.05,
-      overlapWithPrevious: accepted ? 0.62 : 0.2,
+      histogramSimilarity: accepted ? 0.62 : 0.2,
       metricsFromPixels: true,
     });
-    previousHistogramRef.current = histogramFromMetrics({
-      meanLuminance: quality.exposureScore > 0 ? (accepted ? 0.5 : 0.05) : 0.5,
-      sharpness: accepted ? 0.78 : 0.15,
-      sampleWidth: 8,
-      sampleHeight: 8,
-      metricsFromPixels: true,
-    });
-    setMetricsMode('pixels');
+    // Fixtures do not update the live histogram chain used by real captures.
+    setMetricsMode('fixture');
     onAddFrame({
       id: `fixture-${Date.now().toString(36)}`,
       uri: `fixture://guided-${session.frames.length + 1}`,
@@ -176,7 +172,12 @@ export function ScanScreen({
           <Metric label="Coverage" value={`${session.coveragePercent}%`} />
         </View>
         <Muted>
-          Quality gate: {metricsMode === 'pixels' ? 'pixel-derived blur / exposure / overlap' : 'resolution provisional (awaiting pixel sample)'}
+          Quality gate:{' '}
+          {metricsMode === 'pixels'
+            ? 'pixel-derived blur / exposure + histogram similarity (advisory)'
+            : metricsMode === 'fixture'
+              ? 'fixture/simulated metrics (not from camera pixels)'
+              : 'resolution provisional (awaiting pixel sample)'}
         </Muted>
         <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '600' }}>{guidance}</Text>
       </Panel>
@@ -223,7 +224,7 @@ export function ScanScreen({
                 {frame.width}×{frame.height} · blur {frame.quality.blurScore} · exposure {frame.quality.exposureScore}
               </Text>
               <Text style={{ color: colors.textDim, fontSize: 11 }}>
-                {frame.state === 'development_fixture' ? 'Development fixture' : 'Captured'} · overlap {frame.quality.overlapHint}
+                {frame.state === 'development_fixture' ? 'Development fixture' : 'Captured'} · hist-sim {frame.quality.overlapHint}
               </Text>
               {frame.quality.issues.map((issue) => (
                 <Text key={issue} style={{ color: colors.warning, fontSize: 11 }}>{issue}</Text>
