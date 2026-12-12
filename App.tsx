@@ -314,6 +314,8 @@ export default function App() {
   const [targetSpeedInput, setTargetSpeedInput] = useState('');
   const [redlineInput, setRedlineInput] = useState('');
   const [gearCountInput, setGearCountInput] = useState('');
+  /** Fixture / provisional / chassis-rig tools stay collapsed until verified ranges exist. */
+  const [showUnconfirmedTools, setShowUnconfirmedTools] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -1055,7 +1057,8 @@ export default function App() {
           <AppText style={styles.smallMuted}>Organization labels stay local and map exhaustively onto engine discipline IDs. Unknown labels are rejected — they never silently become circuit. Neither invents a verified Forza game mode.</AppText>
         </Card>
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Tuning intelligence</AppText><AppText style={styles.pillTag}>ABI v3</AppText></View>
-          <Notice>PHASE 5 PIPELINE · Physical SI analysis runs locally. Game-slider recommendations stay evidence-gated until verified ranges exist. Missing evidence is reported, never invented. Physical analysis is never labeled as a verified game recommendation.</Notice>
+          <Notice>PRIMARY PATH · Physical SI analysis runs locally. Game-slider recommendations stay evidence-gated until verified ranges exist. Missing evidence is reported, never invented. Physical analysis is never labeled as a verified game recommendation.</Notice>
+          <Notice>FORMULA STATUS · Engine outputs match documented SI relationships and unit tests. Those tests prove implementation fidelity, not real-world vehicle validation or verified Forza calibration.</Notice>
           <Notice>OPTIONAL ASSUMPTIONS · Leave blank when unknown. Blank fields are not treated as verified vehicle specifications. The engine may apply its own documented defaults only when an optional field is omitted.</Notice>
           <Label>Optional CG height (m) · user-entered assumption · required for brake load-transfer</Label>
           <TextInput accessibilityLabel="CG height meters" value={cgHeightInput} onChangeText={setCgHeightInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
@@ -1063,9 +1066,9 @@ export default function App() {
           <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
           <Label>Optional redline (rpm) · user-entered assumption</Label>
           <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
-          <Label>Optional gear count · blank uses engine default (6); enter 0–8 explicitly if known</Label>
+          <Label>Optional gear count · blank or 0 uses engine default (6); valid explicit values are 2–8</Label>
           <TextInput accessibilityLabel="Gear count" value={gearCountInput} onChangeText={setGearCountInput} placeholder="leave blank for engine default" placeholderTextColor={palette.muted} keyboardType="number-pad" style={styles.input} />
-          <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST RECOMMENDATIONS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
+          <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST PHYSICAL ANALYSIS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
           {intelligence ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>Status: {intelligence.status} · classification: {intelligence.classification}</AppText>
             <AppText style={styles.smallMuted}>Ranges verified: {intelligence.rangesVerified ? 'yes' : 'no'} · physical analysis: {intelligence.physicalAnalysisComplete ? 'complete' : 'incomplete'}</AppText>
@@ -1141,10 +1144,25 @@ export default function App() {
             }} /> : null}
           </View> : null}
         </Card>
+        <Card>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <AppText style={styles.cardHeading}>Unconfirmed tools</AppText>
+              <AppText style={styles.smallMuted}>Provisional fixture calculator, chassis balance rig, and native fixture composer. Collapsed by default because verified Forza ranges are not present.</AppText>
+            </View>
+            <AppText style={styles.pillTag}>SECONDARY</AppText>
+          </View>
+          <Button
+            title={showUnconfirmedTools ? 'HIDE UNCONFIRMED TOOLS' : 'SHOW UNCONFIRMED TOOLS'}
+            onPress={() => setShowUnconfirmedTools(current => !current)}
+          />
+          {!showUnconfirmedTools ? <Notice>Use Tuning intelligence above for physical SI analysis. Open unconfirmed tools only when you need labeled fixture exploration — never as verified game recommendations.</Notice> : null}
+        </Card>
+        {showUnconfirmedTools ? <>
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Provisional calculator</AppText><AppText style={styles.pillTag}>UNCONFIRMED FIXTURE</AppText></View>
           <Notice>PROVISIONAL PATH · Returns labeled unconfirmed_fixture numbers while RANGE_REGISTRY has no verified data. Never treat these as confirmed game settings or real-car guidance.</Notice>
           <AppText style={styles.smallMuted}>Verified production path open for {GAME_ID[vehicle.game] || '—'}: {gameIdForVehicle && isVerifiedProductionPathOpen(gameIdForVehicle) ? 'yes' : 'no (gated)'} · Registry tire_pressure verified: {isProductionRangeVerified('FH5', 'tire_pressure') || isProductionRangeVerified('FH6', 'tire_pressure') || isProductionRangeVerified('FM2023', 'tire_pressure') ? 'some' : 'none'}</AppText>
-          <Button title="RUN / RESET PROVISIONAL BASELINE" variant="primary" onPress={() => recomputeProvisional(styleControls, true)} />
+          <Button title="RUN / RESET PROVISIONAL BASELINE" onPress={() => recomputeProvisional(styleControls, true)} />
           <Label>Style / balance controls · model is transparent</Label>
           {STYLE_SLIDERS.map(slider => <View key={slider.key} style={styles.parameterRow}>
             <View style={styles.parameterInfo}>
@@ -1233,13 +1251,14 @@ export default function App() {
             {rig.notes.map((note, index) => <AppText key={`rig-note-${index}`} style={styles.smallMuted}>{note}</AppText>)}
           </Card>;
         })()}
+        </> : null}
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Native engine</AppText><AppText style={styles.pillTag}>{engineCapabilities?.available ? 'MODULE LOADED' : 'UNAVAILABLE'}</AppText></View>
           <AppText style={styles.smallMuted}>{engineCapabilities?.available ? `Runtime ${engineCapabilities.engineVersion || 'version unread'} · ABI ${engineCapabilities.abiVersion ?? '—'} · source contract ${ENGINE_SOURCE_VERSION}` : engineCapabilities?.error || 'Checking the local module…'}</AppText>
           <AppText style={styles.smallMuted}>Grip-Street feature: {engineCapabilities?.features?.grip_street_tune ? 'reported' : 'not reported'} · Verified ranges: {engineCapabilities?.rangesVerified ? 'yes' : 'no'} · Catalog lookup: {engineCapabilities?.features?.catalog_lookup ? 'reported' : 'not in this ABI'} · Catalog evidence: {engineCapabilities?.catalogEvidence === 2 ? 'verified' : engineCapabilities?.catalogEvidence === 1 ? 'unconfirmed fixture' : 'missing'} · Count: {engineCapabilities?.catalogCount ?? '—'}</AppText>
           <AppText style={styles.smallMuted}>Native gearing/aero solvers exist with unsupported calibration — they are not presented as recommendations. Lap analytics is not in the ABI.</AppText>
-          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · No production-verified ranges exist for this game. Composition is refused by the engine. The provisional calculator above is the usable labeled fixture path.</Notice> : <Notice>Verified-range composition is allowed. Output is engine data, separate from values you type.</Notice>}
+          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · No production-verified ranges exist for this game. Composition is refused by the engine. Open Unconfirmed tools only for labeled fixture exploration.</Notice> : <Notice>Verified-range composition is allowed. Output is engine data, separate from values you type.</Notice>}
           <Button title={engineBusy ? 'CALCULATING…' : 'RUN VERIFIED-RANGE COMPOSITION'} variant="primary" disabled={engineBusy || !verifiedAllowed} onPress={() => runEngine(true)} />
-          <Button title="EXERCISE NATIVE FIXTURE COMPOSER" disabled={engineBusy || !engineCapabilities?.available} onPress={() => runEngine(false)} />
+          {showUnconfirmedTools ? <Button title="EXERCISE NATIVE FIXTURE COMPOSER" disabled={engineBusy || !engineCapabilities?.available} onPress={() => runEngine(false)} /> : null}
           {engineSolution ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>{engineMode === 'fixture' ? 'Native fixture composer output' : 'Verified-range request'}</AppText>
             <AppText style={styles.smallMuted}>{engineSolution.success ? `Evidence: ${engineSolution.rangeEvidenceStatus || 'not reported'}` : `Engine response: ${engineSolution.error || 'failed'}`}</AppText>
@@ -1428,7 +1447,13 @@ export default function App() {
       {header('LAP ANALYSIS', 'Measured data unavailable', PARSER.reason)}
       <Card><Label>Active vehicle</Label><AppText style={styles.cardHeading}>{hasVehicle ? `${vehicle.make} ${vehicle.model}` : 'No vehicle selected'}</AppText><AppText style={styles.smallMuted}>{hasVehicle ? `${vehicle.game} · ${build.name}` : 'Garage is empty'}</AppText>
         <AppText style={styles.pillTag}>PARSER NOT PRESENT</AppText></Card>
-      {LAP_CHANNELS.map(channel => <View key={channel} style={styles.moduleRow}><AppText style={styles.moduleName}>{channel}</AppText><AppText style={styles.moduleStatus}>NO MEASURED DATA</AppText></View>)}
+      <Card>
+        <View style={styles.rowBetween}><AppText style={styles.cardHeading}>Integration boundary</AppText><AppText style={styles.pillTag}>OTHER AGENT</AppText></View>
+        <Notice>HANDOFF · Live Forza UDP / WebSocket telemetry parsing is owned by a separate development agent. This ATLAS build does not open sockets, invent sectors, or duplicate that parser. When the parser lands, it should feed measured channels into these empty surfaces without rewriting Garage, Tune, or the C++ engine.</Notice>
+        <AppText style={styles.smallMuted}>Expected handoff: measured sessions with source telemetry_parser, channel payloads for {LAP_CHANNELS.slice(0, 4).join(', ')}, and explicit evidence labels. User-entered lap notes remain a separate record type.</AppText>
+        <AppText style={styles.micro}>Integration status: {PARSER.integration} · offline Dash inspect: {PARSER.offlineDashInspect ? 'local only' : 'unavailable'}</AppText>
+      </Card>
+      {LAP_CHANNELS.map(channel => <View key={channel} style={styles.moduleRow}><AppText style={styles.moduleName}>{channel}</AppText><AppText style={styles.moduleStatus}>AWAITING PARSER</AppText></View>)}
       <Card><AppText style={styles.cardHeading}>User-entered lap times</AppText><AppText style={styles.smallMuted}>Times you type are notes. They are not telemetry, sector splits, or a parser import.</AppText>
         <Field label="Session label" value={sessionLabel} onChangeText={setSessionLabel} placeholder="Practice, qualifying, or a reminder" />
         <Field label="Lap time" value={sessionTime} onChangeText={setSessionTime} placeholder="m:ss.sss or seconds" keyboardType="decimal-pad" />

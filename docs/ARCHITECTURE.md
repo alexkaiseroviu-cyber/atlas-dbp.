@@ -25,6 +25,10 @@ Phase 5 adds `atlas_recommend_tune` and `atlas_gearing_analyze`. Domain analyzer
 
 Vehicle catalog persistence uses an explicit restore lifecycle (`loading` → `ready`/`empty`, or `invalid`/`unsupported`/`failed` with preserved raw payload). Persistence is enabled only after a successful restore resolution so a failed parse cannot overwrite the original stored catalog with an empty document.
 
+Tune prioritizes Phase 5 physical intelligence and manual entry. Provisional fixture calculators, chassis-balance rig visuals, and native fixture composition remain available but are demoted behind an explicit “unconfirmed tools” disclosure while verified Forza ranges are absent.
+
+Lap Analysis is an integration seam only: measured telemetry belongs to a separate parser agent (`docs/LAP-ANALYTICS-BOUNDARY.md`). ATLAS keeps empty channel surfaces, user-entered lap notes, and offline Dash inspect without inventing live telemetry.
+
 ## Visual system
 - Base surfaces: obsidian black and graphite.
 - Text/instrumentation: white and titanium/silver.
