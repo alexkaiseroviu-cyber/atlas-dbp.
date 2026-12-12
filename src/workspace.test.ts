@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { telemetryParserStatus, parseLapTime, userTimeDelta } from './lapAnalysis.ts';
 import {
-  PRIMARY_DESTINATIONS, commitSetup, diffLists, diffParameterMaps, engineDiscipline, migrateUpgrades,
-  navSelection, parseWorkspaceDocument, profileErrors, restoreSetupRevision, setupMatches, toggleSelection,
+  PRIMARY_DESTINATIONS, commitSetup, diffLists, diffParameterMaps, engineDiscipline, migrateStoredTune, migrateUpgrades,
+  navSelection, normalizeIntelligenceSnapshot, parseWorkspaceDocument, profileErrors, restoreSetupRevision, setupMatches, toggleSelection,
   vehicleMatches, verifiedSolutionAllowed, workspaceExport, type StoredTune,
 } from './workspace.ts';
 
@@ -77,4 +77,67 @@ assert.doesNotMatch(app, /demo data/i);
 
 const tune: StoredTune = created;
 assert.equal(tune.evidence, 'user_entered');
+
+const intelligenceSetup = commitSetup(null, {
+  vehicleId: 'v', buildId: 'b', buildSignature: 'sig', name: 'Intel', game: 'Forza Horizon 5',
+  discipline: 'Circuit / Road Course', values: {}, notes: 'physical', evidence: 'physical_analysis',
+  engineValues: { spring_front: 40000 },
+  intelligenceSnapshot: {
+    schemaVersion: 1,
+    game: 'Forza Horizon 5',
+    vehicleId: 'v',
+    buildId: 'b',
+    disciplineLabel: 'Circuit / Road Course',
+    engineDisciplineId: 1,
+    engineVersion: '0.8.0-tuning-intelligence-abi3',
+    abiVersion: 3,
+    calculatedAt: 123,
+    status: 'partial',
+    classification: 'physical_analysis_only',
+    rangesVerified: false,
+    physicalAnalysisComplete: true,
+    summary: 'Physical analysis',
+    warnings: ['gated'],
+    assumptions: { cg_height_m: 0.5 },
+    parameters: [{
+      id: 'spring_front', parameterId: 2, current: null, proposed: 40000, unit: 'N/m',
+      evidence: 'unverified', confidence: 'medium', availability: 'physical_only',
+      explanation: 'SI spring', expectedEffect: 'stiffer', warning: 'not a game unit',
+      tradeOffs: 'stiffer', missingEvidence: '', assumptions: 'Physical SI analysis only',
+    }],
+  },
+}, 400, 'intel1');
+assert.equal(intelligenceSetup.evidence, 'physical_analysis');
+assert.equal(intelligenceSetup.intelligenceSnapshot?.schemaVersion, 1);
+assert.equal(intelligenceSetup.intelligenceSnapshot?.parameters[0].evidence, 'unverified');
+assert.deepEqual(intelligenceSetup.values, {});
+
+const migratedLegacy = migrateStoredTune({
+  id: 'legacy', vehicleId: 'v', buildId: 'b', buildSignature: '', name: 'Old', game: 'Forza Horizon 5',
+  discipline: 'Drag', values: { Tires: [2.1] }, updatedAt: 1, evidence: 'user_entered',
+});
+assert.equal(migratedLegacy?.evidence, 'user_entered');
+assert.equal(migratedLegacy?.intelligenceSnapshot, null);
+
+const migratedIntel = migrateStoredTune(intelligenceSetup);
+assert.equal(migratedIntel?.evidence, 'physical_analysis');
+assert.equal(migratedIntel?.intelligenceSnapshot?.classification, 'physical_analysis_only');
+assert.equal(normalizeIntelligenceSnapshot({ schemaVersion: 2 }), null);
+assert.equal(normalizeIntelligenceSnapshot(null), null);
+
+const exportedWithIntel = workspaceExport({
+  vehicles: [{ id: 'v' }],
+  tunes: [intelligenceSetup],
+  sessions: [],
+  preferences: {},
+  selectedVehicleId: 'v',
+});
+const reparsed = parseWorkspaceDocument(JSON.parse(exportedWithIntel));
+assert.equal(reparsed.ok, true);
+if (reparsed.ok) {
+  const restoredTune = migrateStoredTune(reparsed.document.tunes[0]);
+  assert.equal(restoredTune?.intelligenceSnapshot?.abiVersion, 3);
+  assert.equal(restoredTune?.engineValues?.spring_front, 40000);
+}
+
 console.log('workspace, lap-analysis seam, and interface regression tests passed');

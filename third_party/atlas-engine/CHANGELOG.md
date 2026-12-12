@@ -9,6 +9,11 @@
 * **Tuning intelligence** (`m15_tuning_intelligence`): nine discipline profiles; tire/gearing/alignment/ARB/springs/damping/aero/brake/diff domain analyzers; recommendation pipeline with evidence gating.
 * Tests: `tuning_intelligence_tests`, `abi_v3_tests`.
 
+### Hardening
+* Invalid discipline / confidence / availability / parameter ids rejected (`nullptr` / ABI error); recommend failures zero outputs.
+* Tire load analysis remains an N/m index (not a pressure slider). ARB/damping no longer silently invent kN→N conversions from fixture scales.
+* Additional reference tests for ride-frequency invertibility, brake-share equation, fixture-scale damping refusal, and load-index labeling.
+
 ### Policy
 * Game-slider recommendations remain refused without verified ranges. Physical SI analysis is returned as `physical_only`.
 * Brake load-transfer no longer silently assumes CG height in the intelligence pipeline.

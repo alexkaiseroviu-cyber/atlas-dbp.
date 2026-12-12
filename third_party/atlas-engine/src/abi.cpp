@@ -389,12 +389,15 @@ extern "C" const char* atlas_discipline_name(int discipline) {
   return tun::discipline_name(d);
 }
 extern "C" const char* atlas_confidence_name(int confidence) {
+  if (confidence < ATLAS_CONFIDENCE_NONE || confidence > ATLAS_CONFIDENCE_HIGH) return nullptr;
   return tun::confidence_name(static_cast<tun::Confidence>(confidence));
 }
 extern "C" const char* atlas_availability_name(int availability) {
+  if (availability < ATLAS_AVAIL_AVAILABLE || availability > ATLAS_AVAIL_NOT_APPLICABLE) return nullptr;
   return tun::availability_name(static_cast<tun::Availability>(availability));
 }
 extern "C" const char* atlas_parameter_name(int parameter_id) {
+  if (parameter_id < 0 || parameter_id >= ATLAS_PARAM_COUNT) return nullptr;
   return tun::parameter_id_name(static_cast<tun::ParameterId>(parameter_id));
 }
 

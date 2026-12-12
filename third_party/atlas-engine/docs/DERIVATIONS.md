@@ -31,12 +31,16 @@ Physical relationships used by the recommendation pipeline (SI units):
 | Quantity | Formula | Evidence |
 |---|---|---|
 | Ride frequency | `f = (1/(2π)) √(k/m)` | Textbook; target `f` by discipline is an engineering heuristic, not a game value |
+| Spring rate target | `k = m (2π f)²` | SI N/m from heuristic `f`; **not** a Forza spring slider |
 | Critical damping | `c_c = 2 √(k m)` | Textbook |
+| Damping split | `c_bump = ζ · 0.35 · c_c`, `c_reb = ζ · 0.65 · c_c` | ζ and split are engineering heuristics; SI N·s/m only |
 | Brake front share | `ff + (a/g)(h/L)` | Requires caller-supplied CG height; **no silent assumed CG** |
 | Dynamic pressure | `q = ½ ρ v²` with ρ = 1.225 | Standard air; Cl/A are **not** invented |
-| Spring roll stiffness share | relative `k · track² / 2` | Relative balance only |
+| Tire load index | `W_corner / track` | Physical N/m index; **not** a cold-pressure recommendation |
+| Spring roll stiffness share | relative `k · track² / 2` | Relative balance only; fixture/game spring scales are not silently converted kN→N |
 
 Game-slider mapping remains evidence-gated. Legacy Grip-Street / gearing / aero constants below stay unsupported.
+Damping analysis accepts baseline spring rates only when they are already plausible SI N/m (>1000); otherwise it derives SI targets from ride-frequency heuristics rather than inventing a unit conversion.
 
 ## Gearing and aero (`src/m8_gearing/phase3.cpp`)
 * `final_drive = round(clamp(3.90 + (T-300)/1000, 2.5, 5.0), 0.01)`; first gear `clamp(3.20 (+0.35 if T<350), 2.2, 4.0)`;

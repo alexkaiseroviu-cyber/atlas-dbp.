@@ -106,10 +106,24 @@ bool analyze_tire_pressure(const DomainContext& ctx, std::vector<DomainFinding>&
   const double wf = ctx.chassis.weights.front_corner_n;
   const double wr = ctx.chassis.weights.rear_corner_n;
   const double track = ctx.chassis.track_m;
-  // Physical load index (N/m): corner weight / track. Not a game pressure unit.
+  if (!(std::isfinite(wf) && std::isfinite(wr) && std::isfinite(track) && track > 0.0 && wf > 0.0 && wr > 0.0)) {
+    error = "invalid tire-pressure load inputs";
+    return false;
+  }
+  // Physical load index (N/m): corner weight / track. Not a game pressure unit and not a
+  // dimensionally mapped cold-pressure recommendation.
   const double front_load_index = wf / track;
   const double rear_load_index = wr / track;
-  const double balance = front_load_index / (front_load_index + rear_load_index);
+  if (!std::isfinite(front_load_index) || !std::isfinite(rear_load_index)) {
+    error = "non-finite tire load index";
+    return false;
+  }
+  const double load_sum = front_load_index + rear_load_index;
+  if (!(load_sum > 0.0) || !std::isfinite(load_sum)) {
+    error = "invalid tire load balance";
+    return false;
+  }
+  const double balance = front_load_index / load_sum;
 
   auto front = finding(ParameterId::PressureFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "N/m_load_index",
@@ -299,26 +313,32 @@ bool analyze_alignment(const DomainContext& ctx, std::vector<DomainFinding>& out
 bool analyze_arb(const DomainContext& ctx, std::vector<DomainFinding>& out, std::string& error) {
   error.clear();
   double kf = 0.0, kr = 0.0;
-  // Relative spring roll stiffness using a unit spring rate as a placeholder scale when no baseline springs exist.
-  const double spring_f = (ctx.has_baseline && ctx.baseline.has_value[0]) ? ctx.baseline.values[0] : 1.0;
-  const double spring_r = (ctx.has_baseline && ctx.baseline.has_value[1]) ? ctx.baseline.values[1] : 1.0;
-  // Convert kN/m-like numbers to N/m if they look like the fixture scale; otherwise treat as relative.
-  const double sf = spring_f > 50.0 ? spring_f * 1000.0 : spring_f;
-  const double sr = spring_r > 50.0 ? spring_r * 1000.0 : spring_r;
-  if (!atlas::m2::spring_roll_stiffness_nm_per_rad(sf, ctx.chassis.track_m, kf, error)) return false;
-  if (!atlas::m2::spring_roll_stiffness_nm_per_rad(sr, ctx.chassis.track_m, kr, error)) return false;
-  const double spring_front_share = kf / (kf + kr);
+  // Relative spring contribution only. Do not invent game ARB slider values or silently convert
+  // unverified fixture numbers into SI spring rates for recommendation purposes.
+  const double spring_f = (ctx.has_baseline && ctx.baseline.has_value[0] && std::isfinite(ctx.baseline.values[0]) && ctx.baseline.values[0] > 0.0)
+                            ? ctx.baseline.values[0] : 1.0;
+  const double spring_r = (ctx.has_baseline && ctx.baseline.has_value[1] && std::isfinite(ctx.baseline.values[1]) && ctx.baseline.values[1] > 0.0)
+                            ? ctx.baseline.values[1] : 1.0;
+  // Use values as-entered for relative roll-stiffness share. Absolute N·m/rad requires verified SI rates.
+  if (!atlas::m2::spring_roll_stiffness_nm_per_rad(spring_f, ctx.chassis.track_m, kf, error)) return false;
+  if (!atlas::m2::spring_roll_stiffness_nm_per_rad(spring_r, ctx.chassis.track_m, kr, error)) return false;
+  const double sum = kf + kr;
+  if (!(sum > 0.0) || !std::isfinite(sum)) {
+    error = "invalid roll-stiffness balance";
+    return false;
+  }
+  const double spring_front_share = kf / sum;
 
   auto front = finding(ParameterId::ArbFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "relative",
                        "Front ARB increases front roll stiffness share → tends toward understeer.",
                        "Stiffer front ARB → more understeer / less front grip in transient roll.",
-                       "No verified ARB slider ranges. Balance interpretation is physical/relative.");
+                       "No verified ARB slider ranges. Relative spring-roll share only; not a game ARB setting.");
   auto rear = finding(ParameterId::ArbRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                       "relative",
                       "Rear ARB increases rear roll stiffness share → tends toward oversteer.",
                       "Stiffer rear ARB → more oversteer / less rear grip in transient roll.",
-                      "No verified ARB slider ranges. Balance interpretation is physical/relative.");
+                      "No verified ARB slider ranges. Relative spring-roll share only; not a game ARB setting.");
   front.has_proposed = true;
   front.proposed = spring_front_share;
   rear.has_proposed = true;
@@ -359,8 +379,16 @@ bool analyze_springs_ride(const DomainContext& ctx, std::vector<DomainFinding>& 
     default: break;
   }
 
+  if (!(mf > 0.0 && mr > 0.0 && std::isfinite(mf) && std::isfinite(mr))) {
+    error = "invalid corner masses for spring analysis";
+    return false;
+  }
   const double k_f = mf * (2.0 * atlas::m2::kPi * hz_f) * (2.0 * atlas::m2::kPi * hz_f);  // N/m
   const double k_r = mr * (2.0 * atlas::m2::kPi * hz_r) * (2.0 * atlas::m2::kPi * hz_r);
+  if (!std::isfinite(k_f) || !std::isfinite(k_r) || !(k_f > 0.0) || !(k_r > 0.0)) {
+    error = "non-finite spring rate targets";
+    return false;
+  }
 
   auto sf = finding(ParameterId::SpringFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Medium,
                     "N/m",
@@ -407,11 +435,16 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
   const double mr = ctx.chassis.weights.rear_corner_n / atlas::m2::kGravity;
 
   double k_f = 0.0, k_r = 0.0;
-  if (ctx.has_baseline && ctx.baseline.has_value[0] && ctx.baseline.has_value[1]) {
-    k_f = ctx.baseline.values[0] > 50.0 ? ctx.baseline.values[0] * 1000.0 : ctx.baseline.values[0];
-    k_r = ctx.baseline.values[1] > 50.0 ? ctx.baseline.values[1] * 1000.0 : ctx.baseline.values[1];
+  bool used_physical_spring_targets = false;
+  if (ctx.has_baseline && ctx.baseline.has_value[0] && ctx.baseline.has_value[1]
+      && std::isfinite(ctx.baseline.values[0]) && std::isfinite(ctx.baseline.values[1])
+      && ctx.baseline.values[0] > 1000.0 && ctx.baseline.values[1] > 1000.0) {
+    // Accept baseline only when values are already in plausible SI N/m. Do not invent a kN→N conversion
+    // from unverified fixture/game slider scales.
+    k_f = ctx.baseline.values[0];
+    k_r = ctx.baseline.values[1];
   } else {
-    // Derive from springs domain targets (same frequency defaults as springs analyzer).
+    // Derive from springs domain targets (same frequency defaults as springs analyzer) — SI N/m.
     std::vector<DomainFinding> springs;
     std::string e;
     if (!analyze_springs_ride(ctx, springs, e)) { error = e; return false; }
@@ -419,13 +452,16 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
       if (s.id == ParameterId::SpringFront && s.has_proposed) k_f = s.proposed;
       if (s.id == ParameterId::SpringRear && s.has_proposed) k_r = s.proposed;
     }
+    used_physical_spring_targets = true;
   }
-  if (!(k_f > 0.0 && k_r > 0.0)) {
+  if (!(k_f > 0.0 && k_r > 0.0) || !std::isfinite(k_f) || !std::isfinite(k_r)) {
     auto f = finding(ParameterId::BumpFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None,
-                     "", "Damping analysis requires spring rates or valid spring targets.", "", "Provide spring values or allow spring analysis first.");
+                     "", "Damping analysis requires SI spring rates (N/m) or valid spring targets.", "",
+                     "Fixture/game spring slider values are not silently converted into physical damping coefficients.");
     out.push_back(f);
     return true;
   }
+  (void)used_physical_spring_targets;
 
   double cc_f = 0.0, cc_r = 0.0;
   if (!atlas::m2::critical_damping(k_f, mf, cc_f, error)) return false;
@@ -440,20 +476,25 @@ bool analyze_damping(const DomainContext& ctx, std::vector<DomainFinding>& out, 
   const double reb_share = 0.65;
 
   auto mk = [&](ParameterId id, double value, int baseline_index, const char* expl) {
+    if (!std::isfinite(value) || !(value > 0.0)) {
+      error = "non-finite damping coefficient";
+      return false;
+    }
     auto f = finding(id, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Medium, "N·s/m",
                      expl,
                      "Higher damping slows suspension motion; excess bump feels harsh, excess rebound packs down.",
-                     "Damping coefficients are physical. Mapping to Forza damper sliders requires verified ranges.");
+                     "Damping coefficients are physical SI. ζ and bump/rebound splits are engineering heuristics; Forza damper mapping requires verified ranges.");
     f.has_proposed = true;
     f.proposed = value;
     if (ctx.has_baseline) set_current(f, ctx.baseline, baseline_index);
     out.push_back(f);
+    return true;
   };
 
-  mk(ParameterId::BumpFront, cc_f * zeta * bump_share, 4, "Front bump (compression) damping from critical damping and discipline ζ.");
-  mk(ParameterId::BumpRear, cc_r * zeta * bump_share, 5, "Rear bump (compression) damping from critical damping and discipline ζ.");
-  mk(ParameterId::ReboundFront, cc_f * zeta * reb_share, 6, "Front rebound damping from critical damping and discipline ζ.");
-  mk(ParameterId::ReboundRear, cc_r * zeta * reb_share, 7, "Rear rebound damping from critical damping and discipline ζ.");
+  if (!mk(ParameterId::BumpFront, cc_f * zeta * bump_share, 4, "Front bump (compression) damping from critical damping and discipline ζ.")) return false;
+  if (!mk(ParameterId::BumpRear, cc_r * zeta * bump_share, 5, "Rear bump (compression) damping from critical damping and discipline ζ.")) return false;
+  if (!mk(ParameterId::ReboundFront, cc_f * zeta * reb_share, 6, "Front rebound damping from critical damping and discipline ζ.")) return false;
+  if (!mk(ParameterId::ReboundRear, cc_r * zeta * reb_share, 7, "Rear rebound damping from critical damping and discipline ζ.")) return false;
   return true;
 }
 
@@ -477,8 +518,16 @@ bool analyze_aero(const DomainContext& ctx, std::vector<DomainFinding>& out, std
   }
 
   // Physical dynamic pressure only. Cl/A are NOT invented as verified recommendations.
+  if (!std::isfinite(ctx.target_speed_kph) || ctx.target_speed_kph <= 0.0) {
+    error = "invalid aero target speed";
+    return false;
+  }
   const double v = ctx.target_speed_kph * (1000.0 / 3600.0);
-  const double q = 0.5 * 1.225 * v * v;  // Pa, standard air density
+  const double q = 0.5 * 1.225 * v * v;  // Pa, standard air density assumption (unsupported calibration for game aero)
+  if (!std::isfinite(q) || !(q >= 0.0)) {
+    error = "non-finite dynamic pressure";
+    return false;
+  }
   auto front = finding(ParameterId::AeroFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "Pa",
                        "Dynamic pressure at target speed (½ρv²). Downforce requires validated Cl and area — not invented here.",

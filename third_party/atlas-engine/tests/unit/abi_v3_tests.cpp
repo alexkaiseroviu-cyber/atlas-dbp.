@@ -25,9 +25,14 @@ void abi_version_is_three() {
   CHECK(atlas_discipline_count() == ATLAS_DISCIPLINE_COUNT);
   CHECK(std::strcmp(atlas_discipline_name(ATLAS_DISCIPLINE_DRAG), "drag") == 0);
   CHECK(atlas_discipline_name(-1) == nullptr);
+  CHECK(atlas_discipline_name(99) == nullptr);
   CHECK(std::strcmp(atlas_parameter_name(ATLAS_PARAM_SPRING_FRONT), "spring_front") == 0);
+  CHECK(atlas_parameter_name(-1) == nullptr);
+  CHECK(atlas_parameter_name(ATLAS_PARAM_COUNT) == nullptr);
   CHECK(std::strcmp(atlas_availability_name(ATLAS_AVAIL_PHYSICAL_ONLY), "physical_only") == 0);
+  CHECK(atlas_availability_name(99) == nullptr);
   CHECK(std::strcmp(atlas_confidence_name(ATLAS_CONFIDENCE_MEDIUM), "medium") == 0);
+  CHECK(atlas_confidence_name(-1) == nullptr);
   CHECK(std::strcmp(atlas_evidence_name(ATLAS_EVIDENCE_UNVERIFIED), "unverified") == 0);
   CHECK(std::strcmp(atlas_feature_name(ATLAS_FEATURE_TUNING_INTELLIGENCE), "tuning_intelligence") == 0);
 }
@@ -77,6 +82,24 @@ void recommend_rejects_null_and_nan() {
   in.vehicle.mass_kg = std::nan("");
   CHECK(!atlas_recommend_tune(&in, &out, error, sizeof error));
   CHECK(error[0] != '\0');
+}
+
+void recommend_rejects_invalid_discipline_and_zeroes_output() {
+  atlas_recommend_input in{};
+  in.struct_size = static_cast<int>(sizeof(in));
+  in.game = ATLAS_GAME_FH5;
+  in.discipline = 99;
+  in.vehicle = sample_input();
+  atlas_recommend_result out{};
+  out.struct_size = static_cast<int>(sizeof(out));
+  out.status = 123;
+  out.parameter_count = 7;
+  char error[256] = {};
+  CHECK(!atlas_recommend_tune(&in, &out, error, sizeof error));
+  CHECK(std::strstr(error, "discipline") != nullptr);
+  CHECK(out.status == 0);
+  CHECK(out.parameter_count == 0);
+  CHECK(out.summary[0] == '\0');
 }
 
 void recommend_incompatible_upgrade_unavailable() {
@@ -144,6 +167,7 @@ int main() {
   abi_version_is_three();
   recommend_tune_fills_partial_result();
   recommend_rejects_null_and_nan();
+  recommend_rejects_invalid_discipline_and_zeroes_output();
   recommend_incompatible_upgrade_unavailable();
   gearing_analyze_extends_solver();
   gearing_analyze_rejects_invalid();

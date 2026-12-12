@@ -21,7 +21,7 @@ All user-owned data is local. Persistence must be versioned and tested across pr
 ## Engine integration
 The adapter is a narrow boundary and must not reimplement engine logic. Calculation authority is the C++17 static library exposed through the documented C ABI (currently v3). Hosts check `atlas_engine_abi_version()` before calling versioned entry points. When the native module is unavailable (for example Expo Go), the UI returns a typed unavailable state instead of inventing results.
 
-Phase 5 adds `atlas_recommend_tune` and `atlas_gearing_analyze`. Domain analyzers produce physical SI findings and evidence-gated game-slider states. Verified Forza ranges remain absent; the pipeline reports `physical_only` / `evidence_insufficient` rather than fabricating slider values.
+Phase 5 adds `atlas_recommend_tune` and `atlas_gearing_analyze`. Domain analyzers produce physical SI findings and evidence-gated game-slider states. Verified Forza ranges remain absent; the pipeline reports `physical_only` / `evidence_insufficient` rather than fabricating slider values. The TypeScript host validates native responses exhaustively, maps organization labels through an explicit discipline table (never silent circuit fallback), classifies results (`physical_analysis_only` vs verified game recommendations), and persists versioned `intelligenceSnapshot` provenance without overwriting typed setup fields.
 
 ## Visual system
 - Base surfaces: obsidian black and graphite.

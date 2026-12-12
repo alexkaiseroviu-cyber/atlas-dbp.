@@ -213,6 +213,73 @@ void recommendation_rejects_nan() {
   CHECK(!atlas::tuning::recommend(req, resp, e));
 }
 
+void spring_rate_matches_ride_frequency_equation() {
+  // k = m (2π f)^2  ⇒  f = √(k/m)/(2π)
+  const double mass = 350.0;
+  const double hz = 1.7;
+  const double k = mass * (2.0 * atlas::m2::kPi * hz) * (2.0 * atlas::m2::kPi * hz);
+  double out = 0.0;
+  std::string e;
+  CHECK(atlas::m2::ride_frequency_hz(k, mass, out, e));
+  CHECK(std::fabs(out - hz) < 1e-9);
+}
+
+void brake_share_equation_and_rejects_missing_cg() {
+  std::string e;
+  atlas::m2::ChassisState chassis{};
+  CHECK(atlas::m2::build_chassis(sample_vehicle(), 0.55, true, chassis, e));
+  atlas::m2::LongitudinalTransfer x{};
+  CHECK(atlas::m2::brake_front_share(chassis, 1.0, x, e));
+  const double expected = chassis.front_weight_fraction + (1.0) * (0.55 / chassis.wheelbase_m);
+  CHECK(std::fabs(x.front_axle_share - expected) < 1e-9);
+  CHECK(!x.used_assumed_cg);
+  atlas::m2::ChassisState no_cg = chassis;
+  no_cg.has_cg_height = false;
+  CHECK(!atlas::m2::brake_front_share(no_cg, 1.0, x, e));
+}
+
+void damping_rejects_fixture_scale_baseline_without_silent_kn_conversion() {
+  std::string e;
+  atlas::m2::ChassisState chassis{};
+  CHECK(atlas::m2::build_chassis(sample_vehicle(), 0.5, true, chassis, e));
+  atlas::tuning::DomainContext ctx{};
+  ctx.chassis = chassis;
+  ctx.discipline = atlas::tuning::Discipline::Circuit;
+  ctx.profile = atlas::tuning::discipline_profile(ctx.discipline);
+  ctx.has_baseline = true;
+  ctx.baseline = atlas::tuning::SetupValues{};
+  ctx.baseline.has_value[0] = true;
+  ctx.baseline.has_value[1] = true;
+  ctx.baseline.values[0] = 20.0;  // fixture-like, not SI N/m
+  ctx.baseline.values[1] = 22.0;
+  std::vector<atlas::tuning::DomainFinding> out;
+  CHECK(atlas::tuning::analyze_damping(ctx, out, e));
+  // Falls back to physical spring targets instead of inventing kN→N conversion.
+  bool saw_physical_damping = false;
+  for (const auto& f : out) {
+    if (f.id == atlas::tuning::ParameterId::BumpFront && f.availability == atlas::tuning::Availability::PhysicalOnly) {
+      saw_physical_damping = true;
+      CHECK(f.proposed > 100.0);  // SI N·s/m from physical spring targets
+    }
+  }
+  CHECK(saw_physical_damping);
+}
+
+void tire_pressure_is_load_index_not_slider() {
+  std::string e;
+  atlas::m2::ChassisState chassis{};
+  CHECK(atlas::m2::build_chassis(sample_vehicle(), 0.5, true, chassis, e));
+  atlas::tuning::DomainContext ctx{};
+  ctx.chassis = chassis;
+  ctx.discipline = atlas::tuning::Discipline::Road;
+  ctx.profile = atlas::tuning::discipline_profile(ctx.discipline);
+  std::vector<atlas::tuning::DomainFinding> out;
+  CHECK(atlas::tuning::analyze_tire_pressure(ctx, out, e));
+  CHECK(out.size() >= 2);
+  CHECK(out[0].unit.find("load_index") != std::string::npos);
+  CHECK(out[0].availability == atlas::tuning::Availability::PhysicalOnly);
+}
+
 }  // namespace
 
 int main() {
@@ -225,5 +292,9 @@ int main() {
   recommendation_pipeline_partial_without_verified_ranges();
   recommendation_rejects_incompatible_upgrade();
   recommendation_rejects_nan();
+  spring_rate_matches_ride_frequency_equation();
+  brake_share_equation_and_rejects_missing_cg();
+  damping_rejects_fixture_scale_baseline_without_silent_kn_conversion();
+  tire_pressure_is_load_index_not_slider();
   return atlas_test::finish("tuning_intelligence_tests");
 }

@@ -4,6 +4,7 @@
 - Primary application restored on `main` (Expo ATLAS-D.B.P workstation).
 - Phase 4 offline vehicle catalog foundation integrated (empty verified catalogs; import/browse/evidence UI).
 - Phase 5 Tuning Intelligence Engine implemented in the C++ library (ABI v3) and wired into the Tune workstation.
+- Phase 5 hardening: exhaustive discipline mapping, validated native response contract, versioned intelligence snapshot provenance, no silent fixture→SI unit conversion.
 
 ## Engine
 | Item | Status |
