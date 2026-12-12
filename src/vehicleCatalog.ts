@@ -40,7 +40,9 @@ export function stableVehicleId(gameId: VehicleGameId, manufacturer: string, mod
   return 'veh-' + gameId.toLowerCase() + '-' + (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function isIsoTimestamp(value: unknown): value is string { return typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/.test(value) && Number.isFinite(Date.parse(value)); }\n\nfunction validateSource(source: unknown, index: number, issues: VehicleImportIssue[]): source is SourceReference {
+function isIsoTimestamp(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) && Number.isFinite(Date.parse(value)); }
+
+function validateSource(source: unknown, index: number, issues: VehicleImportIssue[]): source is SourceReference {
   if (!isObject(source)) { issues.push({ index, code: 'SOURCE_INVALID', message: 'Source reference must be an object.' }); return false; }
   for (const key of ['id','title','publisher','sourceType','license','retrievedAt']) {
     if (typeof source[key] !== 'string' || !(source[key] as string).trim()) { issues.push({ index, code: 'SOURCE_FIELD_REQUIRED', field: key, message: 'Source ' + key + ' is required.' }); return false; }
