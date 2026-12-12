@@ -1,6 +1,6 @@
 {
   "name": "atlas-studio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -14,10 +14,12 @@
     "export:web": "expo export --platform web",
     "test:geometry": "tsx src/geometry/geometry.test.ts",
     "test:export": "tsx src/export/export.test.ts",
+    "test:manifest": "tsx src/export/manifest.test.ts",
+    "test:library": "tsx src/library/library.test.ts",
     "test:quality": "tsx src/capture/quality.test.ts",
     "test:pixels": "tsx src/capture/pixelMetrics.test.ts",
     "test:reconstruction": "tsx src/reconstruction/reconstruction.test.ts",
-    "test": "npm run test:geometry && npm run test:export && npm run test:quality && npm run test:pixels && npm run test:reconstruction"
+    "test": "npm run test:geometry && npm run test:export && npm run test:manifest && npm run test:library && npm run test:quality && npm run test:pixels && npm run test:reconstruction"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

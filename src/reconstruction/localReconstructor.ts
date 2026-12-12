@@ -127,6 +127,7 @@ export async function* runLocalPreviewReconstruction(
     reconstructionJobId: job.id,
     exportHistory: [],
     version: 1,
+    versions: [],
     license: 'owner_private',
     notes:
       'Created by the local preview reconstructor. Replace with licensed photogrammetry output when approved.',

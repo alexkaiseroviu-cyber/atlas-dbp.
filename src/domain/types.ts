@@ -131,6 +131,19 @@ export interface ReconstructionJob {
   isPreviewPipeline: boolean;
 }
 
+export interface AssetVersionSnapshot {
+  version: number;
+  createdAt: number;
+  note: string;
+  polygonCount: number;
+  vertexCount: number;
+  textureResolution: number;
+  fileSizeBytes: number;
+  thumbnailColor: string;
+  /** Full mesh snapshot so restore is real, not cosmetic. */
+  mesh: MeshData;
+}
+
 export interface AssetRecord {
   id: string;
   name: string;
@@ -149,7 +162,10 @@ export interface AssetRecord {
   captureSessionId?: string;
   reconstructionJobId?: string;
   exportHistory: ExportHistoryEntry[];
+  /** Current revision number (increments on snapshot). */
   version: number;
+  /** Prior revisions, newest first, capped by library helpers. */
+  versions: AssetVersionSnapshot[];
   license: 'owner_private';
   notes: string;
 }
@@ -167,6 +183,8 @@ export interface CollectionRecord {
   id: string;
   name: string;
   createdAt: number;
+  updatedAt: number;
+  description: string;
 }
 
 export interface UserPreferences {

@@ -34,7 +34,9 @@ Expo Go can load the JS UI. Camera works where the browser/device grants permiss
 | Mesh edit (normals, decimate, pivot, scale, materials) | Implemented |
 | WebGL 3D viewport (web) | Implemented |
 | Asset library (on-device) | Implemented |
+| Collections / tags / version snapshots | Implemented |
 | Export GLB / OBJ / STL / PLY / USDA / USDZ | Implemented |
+| Package manifests (`atlas-manifest.json`) | Implemented |
 | Destination presets (Blender/UE/Unity/Godot) | Implemented (share / download) |
 | Native share sheet (`expo-sharing`) | Implemented |
 | Pixel capture quality metrics | Implemented (JPEG sample analysis) |

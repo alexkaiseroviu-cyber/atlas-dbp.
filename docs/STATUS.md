@@ -1,6 +1,6 @@
 # ATLAS Studio — implementation status
 
-Updated with the Phase 5 export / transfer / pixel-quality milestone.
+Updated with the Phase 6 library / packaging milestone (0.4.0).
 
 ## Verified (automated)
 
@@ -9,6 +9,8 @@ Updated with the Phase 5 export / transfer / pixel-quality milestone.
 - Pixel metrics (RGBA + JPEG decode) for blur / exposure; histogram similarity is advisory only
 - Reconstruction job state machine + local preview pipeline completion/failure paths
 - GLB / OBJ / STL / PLY / USDA / USDZ exporters + destination preset packaging
+- Export package manifests (`atlas-manifest.json` + `README.txt`)
+- Library collections / tags / version snapshots + serialization round-trip
 - TypeScript compile + Expo config + web/android/ios JS export (CI)
 
 ## Implemented (UI + logic)
@@ -19,6 +21,7 @@ Updated with the Phase 5 export / transfer / pixel-quality milestone.
 - Interactive editor tools (all wired to real mesh mutations)
 - Web Three.js viewport with orbit
 - On-device library persistence (`atlas.studio.library.v1`)
+- Collections, tags, sort/filter, and version snapshot/restore in Library
 - Browser download + native `expo-sharing` / `expo-file-system` transfer path
 
 ## Development fixtures (labeled in-product)
