@@ -1,6 +1,6 @@
 # ATLAS Studio
 
-> **Repository split:** ATLAS Studio is moving to a dedicated repository (`alexkaiseroviu-cyber/atlas-studio`). This `atlas-dbp.` repo remains the home for the prior Forza tuning workstation / legacy trees. Prefer the Studio repo for product development.
+> **Repository split:** The 3D scanning product is now **Scanwright** in `alexkaiseroviu-cyber/scanwright`. This `atlas-dbp.` repo remains the Forza tuning workstation / legacy home.
 
 Professional mobile **3D scanning & asset production** platform.
 
