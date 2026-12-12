@@ -1,36 +1,18 @@
 {
   "cli": {
-    "version": ">= 16.0.0",
+    "version": ">= 24.12.1",
     "appVersionSource": "local"
   },
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "ios": {
-        "simulator": false
-      },
-      "env": {
-        "ATLAS_BUILD_LANE": "native_development"
-      }
+      "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "ATLAS_BUILD_LANE": "native_preview"
-      }
+      "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true,
-      "env": {
-        "ATLAS_BUILD_LANE": "production"
-      }
+      "autoIncrement": true
     }
   },
   "submit": {

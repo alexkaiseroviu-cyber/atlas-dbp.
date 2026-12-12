@@ -1,45 +1,37 @@
 {
-  "name": "atlas-studio",
-  "version": "0.3.0",
+  "name": "atlas-dbp",
+  "version": "0.1.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
     "start": "expo start",
-    "web": "expo start --web --port 8081",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "export:android": "expo export --platform android",
     "export:ios": "expo export --platform ios",
-    "export:web": "expo export --platform web",
-    "test:geometry": "tsx src/geometry/geometry.test.ts",
-    "test:export": "tsx src/export/export.test.ts",
-    "test:quality": "tsx src/capture/quality.test.ts",
-    "test:pixels": "tsx src/capture/pixelMetrics.test.ts",
-    "test:reconstruction": "tsx src/reconstruction/reconstruction.test.ts",
-    "test": "npm run test:geometry && npm run test:export && npm run test:quality && npm run test:pixels && npm run test:reconstruction"
+    "test:engine": "bash scripts/test-engine-integration.sh",
+    "test:autolinking": "node scripts/check-expo-autolinking.mjs",
+    "test:units": "node --experimental-strip-types src/units.test.ts",
+    "test:domain": "node --experimental-strip-types --experimental-transform-types src/domain.test.ts",
+    "test:workspace": "node --experimental-strip-types --experimental-transform-types src/workspace.test.ts",
+    "test:interaction": "node --experimental-strip-types --experimental-transform-types src/interaction.test.ts",
+    "test:a11y": "node --experimental-strip-types --experimental-transform-types src/a11y.test.ts",
+    "test": "npm run test:units && npm run test:domain && npm run test:workspace && npm run test:interaction && npm run test:a11y"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "58.0.0",
-    "expo-camera": "~58.0.15",
+    "expo-atlas-engine": "file:modules/atlas-engine",
     "expo-dev-client": "~58.0.22",
-    "expo-file-system": "^58.0.18",
-    "expo-sharing": "^58.0.24",
-    "expo-status-bar": "~58.0.6",
-    "jpeg-js": "^0.4.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.0",
-    "react-native-web": "^0.21.4",
-    "three": "^0.170.0"
+    "react-native-web": "^0.21.4"
   },
   "devDependencies": {
-    "@types/jpeg-js": "^0.3.0",
     "@types/react": "~19.3.0",
-    "@types/three": "^0.170.0",
-    "tsx": "^4.23.15",
     "typescript": "~5.9.3"
   }
 }

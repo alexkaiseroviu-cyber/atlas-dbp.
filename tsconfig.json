@@ -5,13 +5,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "exclude": [
-    "node_modules",
-    "build",
-    "dist",
-    "legacy",
-    "legacy-native",
-    "android",
-    "ios"
-  ]
+  "exclude": ["node_modules", "build", "dist", "legacy-native", "android", "ios"]
 }
