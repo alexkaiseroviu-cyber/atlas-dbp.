@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView,
-  ScrollView, StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
@@ -18,6 +18,10 @@ import {
   verifiedSolutionAllowed, workspaceExport, type StoredTune, type TuneValues, type WorkspaceScreen,
 } from './src/workspace';
 import { isProductionRangeVerified } from './src/tuningRanges';
+import {
+  composeProvisional, DEFAULT_STYLE_CONTROLS, diffProvisionalSolutions, formatProvisionalCopy,
+  isVerifiedProductionPathOpen, type ParameterDelta, type ProvisionalSolution, type StyleControls,
+} from './src/provisionalComposer';
 
 type Game = (typeof SUPPORTED_GAMES)[number] | 'Unknown';
 type Drivetrain = 'AWD' | 'RWD' | 'FWD' | 'Unknown';
@@ -31,7 +35,14 @@ type Vehicle = {
   physicalInputSource?: 'user-entered'; physicalInputUnits?: UnitSystem; adjustableAero?: boolean | null;
 };
 type Tune = StoredTune;
-type Preferences = { units: UnitSystem; precision: 0 | 1 | 2; haptics: boolean; preferredGame?: Game; onboardingComplete?: boolean; reducedMotion?: boolean };
+type QuickIdentity = {
+  game: Game; make: string; model: string; pi: string; weight: string; front: string; drivetrain: Drivetrain;
+  units: UnitSystem; power?: string; torque?: string; wheelbase?: string; track?: string; tireDiameter?: string; vehicleId?: string;
+};
+type Preferences = {
+  units: UnitSystem; precision: 0 | 1 | 2; haptics: boolean; preferredGame?: Game; onboardingComplete?: boolean; reducedMotion?: boolean;
+  lastQuickIdentity?: QuickIdentity;
+};
 type DraftVehicle = {
   game: Game; year: string; make: string; model: string; pi: string; weight: string; front: string;
   power: string; torque: string; wheelbase: string; track: string; tireDiameter: string; drivetrain: Drivetrain;
@@ -93,6 +104,17 @@ function convertPhysicalRaw(raw: string, kind: 'mass' | 'length' | 'power' | 'to
   } catch { return raw; }
 }
 const ENGINE_GAME: Partial<Record<Game, EngineGameId>> = { 'Forza Horizon 5': 0, 'Forza Horizon 6': 1, 'Forza Motorsport (2023)': 2 };
+const GAME_ID: Partial<Record<Game, GameId>> = { 'Forza Horizon 5': 'FH5', 'Forza Horizon 6': 'FH6', 'Forza Motorsport (2023)': 'FM2023' };
+const STYLE_SLIDERS: { key: keyof StyleControls; label: string; min: number; max: number; step: number }[] = [
+  { key: 'overallBalance', label: 'Overall balance', min: -1, max: 1, step: 0.1 },
+  { key: 'turnEntryBalance', label: 'Turn-entry balance', min: -1, max: 1, step: 0.1 },
+  { key: 'turnExitBalance', label: 'Turn-exit balance', min: -1, max: 1, step: 0.1 },
+  { key: 'rideStiffness', label: 'Ride stiffness', min: 0.5, max: 1.5, step: 0.05 },
+  { key: 'rollStiffness', label: 'Roll stiffness', min: 0.5, max: 1.5, step: 0.05 },
+];
+function nudgeStyle(current: number, step: number, min: number, max: number, direction: -1 | 1): number {
+  return Math.min(max, Math.max(min, Number((current + direction * step).toFixed(4))));
+}
 const EMPTY_BUILD: BuildProfile = { id: 'unconfigured', name: 'Unconfigured', upgrades: {}, updatedAt: 0 };
 const EMPTY_VEHICLE: Vehicle = {
   id: 'empty', game: 'Forza Horizon 5', year: '', make: '', model: '', pi: '', className: '—', weight: '', front: '', drivetrain: 'Unknown',
@@ -255,6 +277,13 @@ export default function App() {
   const [customPart, setCustomPart] = useState<Record<string, string>>({});
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [styleControls, setStyleControls] = useState<StyleControls>(DEFAULT_STYLE_CONTROLS);
+  const [provisionalSolution, setProvisionalSolution] = useState<ProvisionalSolution | null>(null);
+  const [provisionalBaseline, setProvisionalBaseline] = useState<ProvisionalSolution | null>(null);
+  const [provisionalDeltas, setProvisionalDeltas] = useState<ParameterDelta[]>([]);
+  const [provisionalError, setProvisionalError] = useState('');
+  const [copyText, setCopyText] = useState('');
+  const [vehicleFormMode, setVehicleFormMode] = useState<'quick' | 'full'>('quick');
 
   useEffect(() => {
     let alive = true;
@@ -296,11 +325,23 @@ export default function App() {
     setEngineCapabilities(null);
     setEngineSolution(null);
     setEngineMode(null);
+    setStyleControls(DEFAULT_STYLE_CONTROLS);
     const gameId = ENGINE_GAME[vehicle.game];
     if (gameId === undefined) { setEngineCapabilities({ available: false, error: 'No engine mapping exists for this game.' }); return () => { active = false; }; }
     getEngineCapabilities(gameId).then(result => { if (active) setEngineCapabilities(result); });
     return () => { active = false; };
   }, [vehicle.id, vehicle.game]);
+  useEffect(() => {
+    // Physical edits keep the same vehicle id/game; clear stale provisional numbers so copy cannot outlive inputs.
+    setProvisionalSolution(null);
+    setProvisionalBaseline(null);
+    setProvisionalDeltas([]);
+    setProvisionalError('');
+    setCopyText('');
+  }, [
+    vehicle.id, vehicle.weight, vehicle.front, vehicle.power, vehicle.torque, vehicle.wheelbase, vehicle.track,
+    vehicle.tireDiameter, vehicle.drivetrain, vehicle.physicalInputUnits, vehicle.adjustableAero,
+  ]);
 
   const updateVehicle = (id: string, patch: Partial<Vehicle> | ((current: Vehicle) => Vehicle)) => setVehicles(list => list.map(item => {
     if (item.id !== id) return item;
@@ -316,6 +357,7 @@ export default function App() {
   const clearDraft = () => { setActiveTuneId(null); setManualInputs({}); setValues(cloneValues()); };
   const openVehicleEditor = (item: Vehicle) => {
     setEditingVehicleId(item.id);
+    setVehicleFormMode('full');
     setDraft({
       game: item.game === 'Unknown' ? (preferences.preferredGame || 'Forza Horizon 5') : item.game,
       year: item.year, make: item.make, model: item.model, pi: item.pi, weight: item.weight, front: item.front,
@@ -327,29 +369,66 @@ export default function App() {
     setDraftUnitsConfirmed(Boolean(item.physicalInputUnits));
     setAddOpen(true);
   };
-  const openVehicleCreator = () => {
+  const openVehicleCreator = (mode: 'quick' | 'full' = 'quick') => {
     setEditingVehicleId(null);
-    setDraft({ ...EMPTY_DRAFT, game: preferences.preferredGame && preferences.preferredGame !== 'Unknown' ? preferences.preferredGame : 'Forza Horizon 5' });
-    setDraftUnits(preferences.units);
+    setVehicleFormMode(mode);
+    const last = preferences.lastQuickIdentity;
+    const reuse = mode === 'quick' && last;
+    setDraft({
+      ...EMPTY_DRAFT,
+      game: last?.game && last.game !== 'Unknown' ? last.game : (preferences.preferredGame && preferences.preferredGame !== 'Unknown' ? preferences.preferredGame : 'Forza Horizon 5'),
+      make: reuse ? last.make : '',
+      model: reuse ? last.model : '',
+      pi: reuse ? last.pi : '',
+      weight: reuse ? last.weight : '',
+      front: reuse ? last.front : '',
+      power: reuse ? (last.power || '') : '',
+      torque: reuse ? (last.torque || '') : '',
+      wheelbase: reuse ? (last.wheelbase || '') : '',
+      track: reuse ? (last.track || '') : '',
+      tireDiameter: reuse ? (last.tireDiameter || '') : '',
+      drivetrain: reuse && last.drivetrain ? last.drivetrain : 'Unknown',
+    });
+    setDraftUnits(reuse && last.units ? last.units : preferences.units);
     setDraftUnitsConfirmed(true);
     setAddOpen(true);
+  };
+  const reuseLastQuickVehicle = () => {
+    const last = preferences.lastQuickIdentity;
+    if (!last) { openVehicleCreator('quick'); return; }
+    if (last.vehicleId && vehicles.some(item => item.id === last.vehicleId)) {
+      selectVehicle(last.vehicleId);
+      setScreen('Tune');
+      return;
+    }
+    const match = vehicles.find(item => item.make === last.make && item.model === last.model && item.game === last.game);
+    if (match) {
+      selectVehicle(match.id);
+      setPreferences(current => ({ ...current, lastQuickIdentity: { ...last, vehicleId: match.id } }));
+      setScreen('Tune');
+      return;
+    }
+    openVehicleCreator('quick');
   };
   const saveVehicle = () => {
     if (!draft.make.trim() || !draft.model.trim()) { Alert.alert('Vehicle identity required', 'Enter a manufacturer and model. Specifications you do not know stay blank.'); return; }
     if (!draftUnitsConfirmed) { Alert.alert('Confirm measurement units', 'Choose Metric or Imperial for the numbers already in this profile before saving.'); return; }
+    if (vehicleFormMode === 'quick' && draft.drivetrain === 'Unknown') {
+      Alert.alert('Drivetrain required', 'Quick identity needs FWD, RWD, or AWD. Unknown physicals stay blank — do not invent them.');
+      return;
+    }
     try {
       for (const [field, value] of [['Weight', draft.weight], ['Front weight', draft.front], ['Power', draft.power], ['Torque', draft.torque], ['Wheelbase', draft.wheelbase], ['Track width', draft.track], ['Tire diameter', draft.tireDiameter]] as const) {
         if (value.trim()) parsePhysicalNumber(value, field);
       }
     } catch (error) { Alert.alert('Check vehicle data', error instanceof Error ? error.message : 'Enter numeric values only.'); return; }
-    const gameMap: Record<string, GameId> = { 'Forza Horizon 5': 'FH5', 'Forza Horizon 6': 'FH6', 'Forza Motorsport (2023)': 'FM2023' };
-    const gameId = gameMap[draft.game] || 'FH5';
+    const gameId = GAME_ID[draft.game] || 'FH5';
     const rich = createUserVehicle({
       gameId,
       manufacturer: draft.make.trim(),
       model: draft.model.trim(),
       year: draft.year.trim() ? { value: Number(draft.year), status: 'user_entered' } : undefined,
-      drivetrain: draft.drivetrain !== 'Unknown' ? { value: draft.drivetrain as any, status: 'user_entered' } : undefined,
+      drivetrain: draft.drivetrain !== 'Unknown' ? { value: draft.drivetrain as 'FWD' | 'RWD' | 'AWD' | 'Unknown', status: 'user_entered' } : undefined,
       engineConfiguration: draft.engineConfiguration.trim() ? { value: draft.engineConfiguration.trim(), status: 'user_entered' } : undefined,
       aspiration: draft.aspiration.trim() ? { value: draft.aspiration.trim(), status: 'user_entered' } : undefined,
       powerKw: draft.power.trim() ? { value: Number(draft.power), status: 'user_entered' } : undefined,
@@ -380,10 +459,18 @@ export default function App() {
     };
     setVehicles(old => existing ? old.map(item => item.id === existing.id ? next : item) : [...old, next]);
     setSelectedVehicleId(next.id);
+    setPreferences(current => ({
+      ...current,
+      lastQuickIdentity: {
+        game: next.game, make: next.make, model: next.model, pi: next.pi, weight: next.weight, front: next.front,
+        drivetrain: next.drivetrain, units: draftUnits, power: next.power, torque: next.torque,
+        wheelbase: next.wheelbase, track: next.track, tireDiameter: next.tireDiameter, vehicleId: next.id,
+      },
+    }));
     setEditingVehicleId(null);
     setDraftUnitsConfirmed(true);
     setAddOpen(false);
-    if (!existing) { clearDraft(); setScreen('Build'); }
+    if (!existing) { clearDraft(); setScreen(vehicleFormMode === 'quick' ? 'Tune' : 'Build'); }
   };
   const deleteVehicle = () => {
     if (!hasVehicle) return;
@@ -460,6 +547,81 @@ export default function App() {
     } catch (error) {
       Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
     } finally { setEngineBusy(false); }
+  };
+  const buildProvisionalInput = () => {
+    if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) return null;
+    if (vehicle.drivetrain === 'Unknown') return null;
+    const required = {
+      Weight: vehicle.weight, 'Front weight': vehicle.front, Power: vehicle.power, Torque: vehicle.torque,
+      Wheelbase: vehicle.wheelbase, 'Track width': vehicle.track, 'Tire diameter': vehicle.tireDiameter,
+    };
+    if (Object.values(required).some(value => !value.trim())) return null;
+    try {
+      const input = toEngineVehicleInput({
+        mass: parsePhysicalNumber(vehicle.weight, 'Weight'),
+        frontWeightPercent: parsePhysicalNumber(vehicle.front, 'Front weight distribution'),
+        wheelbase: parsePhysicalNumber(vehicle.wheelbase, 'Wheelbase'),
+        track: parsePhysicalNumber(vehicle.track, 'Track width'),
+        tireDiameter: parsePhysicalNumber(vehicle.tireDiameter, 'Tire diameter'),
+        drivetrain: vehicle.drivetrain,
+        adjustableAero: vehicle.adjustableAero === true,
+        power: parsePhysicalNumber(vehicle.power, 'Power'),
+        torque: parsePhysicalNumber(vehicle.torque, 'Torque'),
+      }, vehicle.physicalInputUnits);
+      return {
+        massKg: input.mass_kg,
+        frontWeightFraction: input.front_weight_fraction,
+        wheelbaseM: input.wheelbase_m,
+        trackM: input.track_m,
+        tireDiameterM: input.tire_diameter_m,
+        drivetrain: vehicle.drivetrain as 'FWD' | 'RWD' | 'AWD',
+        powerKw: input.power_kw,
+        torqueNm: input.torque_nm,
+      };
+    } catch { return null; }
+  };
+  const applyProvisionalResult = (nextStyle: StyleControls, baseline: ProvisionalSolution | null) => {
+    const input = buildProvisionalInput();
+    if (!input) {
+      setProvisionalSolution(null);
+      setProvisionalBaseline(null);
+      setProvisionalDeltas([]);
+      setProvisionalError('Enter mass, front weight %, drivetrain, power, torque, wheelbase, track, and tire diameter to run the provisional calculator. Blank fields stay blank — nothing is invented.');
+      setCopyText('');
+      return;
+    }
+    const result = composeProvisional(input, nextStyle);
+    if (!result.ok) {
+      setProvisionalSolution(null);
+      setProvisionalDeltas([]);
+      setProvisionalError(result.error);
+      setCopyText('');
+      return;
+    }
+    const nextBaseline = baseline ?? result.solution;
+    setProvisionalBaseline(nextBaseline);
+    setProvisionalSolution(result.solution);
+    setProvisionalDeltas(diffProvisionalSolutions(nextBaseline, result.solution));
+    setProvisionalError('');
+    setCopyText(formatProvisionalCopy(result.solution, {
+      manufacturer: vehicle.make, model: vehicle.model, game: vehicle.game, pi: vehicle.pi,
+    }));
+  };
+  const recomputeProvisional = (nextStyle: StyleControls = styleControls, resetBaseline = false) => {
+    applyProvisionalResult(nextStyle, resetBaseline ? null : provisionalBaseline);
+  };
+  const updateStyleControl = (key: keyof StyleControls, value: number) => {
+    const next = { ...styleControls, [key]: value };
+    setStyleControls(next);
+    applyProvisionalResult(next, provisionalBaseline);
+  };
+  const shareCopyOutput = async () => {
+    if (!copyText) { Alert.alert('Nothing to copy', 'Run the provisional calculator first.'); return; }
+    try {
+      await Share.share({ message: copyText, title: 'ATLAS provisional tune' });
+    } catch (error) {
+      Alert.alert('Share unavailable', error instanceof Error ? error.message : 'Select the text below and copy it manually.');
+    }
   };
   const parsedManual = (): TuneValues | null => {
     const parsed: TuneValues = {};
@@ -568,6 +730,7 @@ export default function App() {
     available: engineCapabilities?.available, rangesVerified: engineCapabilities?.rangesVerified,
     gripStreet: engineCapabilities?.features?.grip_street_tune, catalogEvidence: engineCapabilities?.catalogEvidence,
   });
+  const gameIdForVehicle = GAME_ID[vehicle.game];
 
   let body: React.ReactNode = null;
   if (!preferences.onboardingComplete) {
@@ -581,12 +744,15 @@ export default function App() {
     body = <>
       {header('GARAGE', 'Vehicles', 'User-entered profiles, separated by game. The active vehicle feeds Build and Tune.')}
       <Card style={styles.heroCard}>
-        {!hasVehicle ? <><AppText style={styles.heroName}>Garage is empty</AppText><AppText style={styles.pageSubtitle}>Create a profile from values you know. ATLAS does not insert a sample vehicle.</AppText><Button title="ADD VEHICLE" variant="primary" onPress={openVehicleCreator} /></>
+        {!hasVehicle ? <><AppText style={styles.heroName}>Garage is empty</AppText><AppText style={styles.pageSubtitle}>Create a profile from values you know. ATLAS does not insert a sample vehicle.</AppText>
+          <View style={styles.buttonRow}><Button title="QUICK IDENTITY" variant="primary" onPress={() => openVehicleCreator('quick')} /><Button title="FULL PROFILE" onPress={() => openVehicleCreator('full')} /></View>
+          {preferences.lastQuickIdentity ? <Button title={`REUSE ${preferences.lastQuickIdentity.make} ${preferences.lastQuickIdentity.model}`.toUpperCase()} onPress={reuseLastQuickVehicle} /> : null}</>
           : <><View style={styles.heroTop}><View style={styles.heroMonogram}><AppText style={styles.heroMonogramText}>{(vehicle.make || '?').slice(0, 1).toUpperCase()}</AppText></View>
             <View style={styles.heroIdentity}><Label>Active vehicle · user-entered</Label><AppText style={styles.heroName}>{vehicle.make} {vehicle.model}</AppText><AppText style={styles.pageSubtitle}>{vehicle.year || 'Year not recorded'} · {vehicle.game}</AppText></View>
             <View style={styles.classBadge}><AppText style={styles.classBadgeText}>{vehicle.pi || 'PI —'}</AppText></View></View>
             <View style={styles.heroMetrics}><Stat value={vehicle.drivetrain} label="Layout" /><Stat value={displayPhysical(vehicle.weight, 'mass', vehicle.physicalInputUnits, preferences.units, preferences.precision)} label="Weight" /><Stat value={vehicle.front ? `${vehicle.front}%` : '—'} label="Front" /></View>
-            <View style={styles.buttonRow}><Button title="VEHICLE BUILD" onPress={() => setScreen('Build')} /><Button title="TUNE" variant="primary" onPress={() => setScreen('Tune')} /></View></>}
+            <View style={styles.buttonRow}><Button title="VEHICLE BUILD" onPress={() => setScreen('Build')} /><Button title="TUNE" variant="primary" onPress={() => setScreen('Tune')} /></View>
+            <View style={styles.buttonRow}><Button title="QUICK IDENTITY" onPress={() => openVehicleCreator('quick')} /><Button title="ONE-TAP RETUNE" onPress={reuseLastQuickVehicle} /></View></>}
       </Card>
       <View style={styles.statsRow}><Stat value={String(vehicles.length).padStart(2, '0')} label="Vehicles" /><Stat value={String(tunes.length).padStart(2, '0')} label="Setups" /><Stat value={String(vehicles.reduce((count, item) => count + item.builds.length, 0)).padStart(2, '0')} label="Builds" /></View>
       <SectionTitle title="Filter" trailing={`${visibleVehicles.length} SHOWN`} />
@@ -598,7 +764,7 @@ export default function App() {
         <AppText style={styles.vehicleState}>{item.id === vehicle.id ? 'ACTIVE' : 'SELECT'}</AppText>
       </Pressable>)}
       {vehicles.length > 0 && visibleVehicles.length === 0 ? <Notice>No profiles match this search and game filter.</Notice> : null}
-      {hasVehicle ? <View style={styles.buttonRow}><Button title="EDIT" onPress={() => openVehicleEditor(vehicle)} /><Button title="DUPLICATE" onPress={duplicateVehicle} /></View> : null}
+      {hasVehicle ? <View style={styles.buttonRow}><Button title="EDIT" onPress={() => openVehicleEditor(vehicle)} /><Button title="DUPLICATE" onPress={duplicateVehicle} /><Button title="ADD" onPress={() => openVehicleCreator('quick')} /></View> : null}
       {hasVehicle ? <Button title="DELETE ACTIVE VEHICLE" variant="danger" onPress={deleteVehicle} /> : null}
       {hasVehicle ? <Button title="ADD VEHICLE" variant="primary" onPress={openVehicleCreator} /> : null}
       {recoveryMessage ? <Notice>{recoveryMessage}</Notice> : null}
@@ -670,20 +836,58 @@ export default function App() {
           <View style={styles.disciplineGrid}>{disciplines.map(item => <Chip key={item} title={item} selected={discipline === item} onPress={() => setDiscipline(item)} />)}</View>
           <AppText style={styles.smallMuted}>These names organize your notes. The engine exposes one Grip-Street composer. It does not accept this label, and the label is not a verified game mode.</AppText>
         </Card>
-        <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Engine</AppText><AppText style={styles.pillTag}>{engineCapabilities?.available ? 'MODULE LOADED' : 'UNAVAILABLE'}</AppText></View>
+        <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Provisional calculator</AppText><AppText style={styles.pillTag}>UNCONFIRMED FIXTURE</AppText></View>
+          <Notice>PROVISIONAL PATH · Returns labeled unconfirmed_fixture numbers while RANGE_REGISTRY has no verified data. Never treat these as confirmed game settings or real-car guidance.</Notice>
+          <AppText style={styles.smallMuted}>Verified production path open for {GAME_ID[vehicle.game] || '—'}: {gameIdForVehicle && isVerifiedProductionPathOpen(gameIdForVehicle) ? 'yes' : 'no (gated)'} · Registry tire_pressure verified: {isProductionRangeVerified('FH5', 'tire_pressure') || isProductionRangeVerified('FH6', 'tire_pressure') || isProductionRangeVerified('FM2023', 'tire_pressure') ? 'some' : 'none'}</AppText>
+          <Button title="RUN / RESET PROVISIONAL BASELINE" variant="primary" onPress={() => recomputeProvisional(styleControls, true)} />
+          <Label>Style / balance controls · model is transparent</Label>
+          {STYLE_SLIDERS.map(slider => <View key={slider.key} style={styles.parameterRow}>
+            <View style={styles.parameterInfo}>
+              <AppText style={styles.parameterName}>{slider.label}</AppText>
+              <AppText style={styles.micro}>{slider.min} … {slider.max} · now {styleControls[slider.key]}</AppText>
+            </View>
+            <View style={styles.buttonRow}>
+              <Button title="−" compact onPress={() => updateStyleControl(slider.key, nudgeStyle(styleControls[slider.key], slider.step, slider.min, slider.max, -1))} />
+              <Button title="+" compact onPress={() => updateStyleControl(slider.key, nudgeStyle(styleControls[slider.key], slider.step, slider.min, slider.max, 1))} />
+            </View>
+          </View>)}
+          <Button title="RESET STYLE TO NEUTRAL" onPress={() => { setStyleControls(DEFAULT_STYLE_CONTROLS); recomputeProvisional(DEFAULT_STYLE_CONTROLS, true); }} />
+          {provisionalError ? <Notice>{provisionalError}</Notice> : null}
+          {provisionalSolution ? <View style={styles.engineResults}>
+            <AppText style={styles.parameterName}>Provisional output · evidence: {provisionalSolution.evidence}</AppText>
+            <AppText style={styles.smallMuted}>{provisionalSolution.message}</AppText>
+            {provisionalSolution.ordered.map(item => <View key={item.key} style={styles.dataRow}>
+              <AppText style={styles.smallMuted}>{item.category} · {item.menuLabel}</AppText>
+              <AppText style={styles.dataValue}>{item.increment !== null && item.raw !== item.stepped ? `${item.stepped} (raw ${item.raw.toFixed(2)}, step ${item.increment})` : String(item.stepped)} · {item.evidence}</AppText>
+            </View>)}
+            <AppText style={styles.parameterName}>{provisionalSolution.gearing.message}</AppText>
+            <AppText style={styles.smallMuted}>Gearing evidence: {provisionalSolution.gearing.evidence}</AppText>
+            {provisionalDeltas.length > 0 ? <>
+              <AppText style={styles.parameterName}>Changed vs baseline</AppText>
+              {provisionalDeltas.map(delta => <View key={delta.key} style={styles.dataRow}>
+                <AppText style={styles.smallMuted}>{delta.menuLabel}</AppText>
+                <AppText style={styles.dataValue}>{delta.from} → {delta.to} ({delta.delta > 0 ? '+' : ''}{delta.delta}) · {delta.evidence}</AppText>
+              </View>)}
+            </> : <AppText style={styles.smallMuted}>No parameter deltas vs baseline yet. Adjust a style control to recompute.</AppText>}
+            {provisionalSolution.notes.map((note, index) => <AppText key={`note-${index}`} style={styles.smallMuted}>{note}</AppText>)}
+          </View> : null}
+          <Label>One-tap copy · Forza menu order</Label>
+          <Button title="SHARE / COPY PROVISIONAL TUNE" disabled={!copyText} onPress={shareCopyOutput} />
+          {copyText ? <TextInput accessibilityLabel="Provisional tune copy block" value={copyText} editable={false} multiline selectTextOnFocus style={[styles.input, styles.exportBox]} /> : null}
+        </Card>
+        <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Native engine</AppText><AppText style={styles.pillTag}>{engineCapabilities?.available ? 'MODULE LOADED' : 'UNAVAILABLE'}</AppText></View>
           <AppText style={styles.smallMuted}>{engineCapabilities?.available ? `Runtime ${engineCapabilities.engineVersion || 'version unread'} · ABI ${engineCapabilities.abiVersion ?? '—'} · source contract ${ENGINE_SOURCE_VERSION}` : engineCapabilities?.error || 'Checking the local module…'}</AppText>
           <AppText style={styles.smallMuted}>Grip-Street feature: {engineCapabilities?.features?.grip_street_tune ? 'reported' : 'not reported'} · Verified ranges: {engineCapabilities?.rangesVerified ? 'yes' : 'no'} · Catalog lookup: {engineCapabilities?.features?.catalog_lookup ? 'reported' : 'not in this ABI'} · Catalog evidence: {engineCapabilities?.catalogEvidence === 2 ? 'verified' : engineCapabilities?.catalogEvidence === 1 ? 'unconfirmed fixture' : 'missing'} · Count: {engineCapabilities?.catalogCount ?? '—'}</AppText>
-          <AppText style={styles.smallMuted}>Gearing and aero are implemented in the library with unsupported calibration constants, so this workstation does not present their output. Lap analytics is not in the ABI.</AppText>
-          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · No production-verified ranges exist for this game. Composition is refused by the engine. Fixture output is available for integration testing only and is never written into your values.</Notice> : <Notice>Verified-range composition is allowed. Output is engine data, separate from values you type.</Notice>}
-          <AppText style={styles.smallMuted}>Production range guard: {isProductionRangeVerified('FH5', 'tire_pressure') || isProductionRangeVerified('FH6', 'tire_pressure') || isProductionRangeVerified('FM2023', 'tire_pressure') ? 'some ranges verified' : 'no verified ranges loaded'}</AppText>
+          <AppText style={styles.smallMuted}>Native gearing/aero solvers exist with unsupported calibration — they are not presented as recommendations. Lap analytics is not in the ABI.</AppText>
+          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · No production-verified ranges exist for this game. Composition is refused by the engine. The provisional calculator above is the usable labeled fixture path.</Notice> : <Notice>Verified-range composition is allowed. Output is engine data, separate from values you type.</Notice>}
           <Button title={engineBusy ? 'CALCULATING…' : 'RUN VERIFIED-RANGE COMPOSITION'} variant="primary" disabled={engineBusy || !verifiedAllowed} onPress={() => runEngine(true)} />
-          <Button title="EXERCISE FIXTURE COMPOSER" disabled={engineBusy || !engineCapabilities?.available} onPress={() => runEngine(false)} />
+          <Button title="EXERCISE NATIVE FIXTURE COMPOSER" disabled={engineBusy || !engineCapabilities?.available} onPress={() => runEngine(false)} />
           {engineSolution ? <View style={styles.engineResults}>
-            <AppText style={styles.parameterName}>{engineMode === 'fixture' ? 'Fixture composer output' : 'Verified-range request'}</AppText>
+            <AppText style={styles.parameterName}>{engineMode === 'fixture' ? 'Native fixture composer output' : 'Verified-range request'}</AppText>
             <AppText style={styles.smallMuted}>{engineSolution.success ? `Evidence: ${engineSolution.rangeEvidenceStatus || 'not reported'}` : `Engine response: ${engineSolution.error || 'failed'}`}</AppText>
             {engineSolution.success && engineSolution.values ? Object.entries(engineSolution.values).map(([key, value]) => <View key={key} style={styles.dataRow}><AppText style={styles.smallMuted}>{key}</AppText><AppText style={styles.dataValue}>{String(value)}</AppText></View>) : null}
             {engineSolution.notes ? <AppText style={styles.smallMuted}>{engineSolution.notes}</AppText> : null}
-            <AppText style={styles.smallMuted}>{engineMode === 'fixture' ? 'These numbers are the engine fixture path. They are not a verified game setup and are not copied into the fields below.' : 'Verified engine numbers stay in this panel until you save them as their own setup. They are not copied into the fields below.'}</AppText>
+            <AppText style={styles.smallMuted}>{engineMode === 'fixture' ? 'Native fixture numbers are not verified game data and are not copied into the fields below.' : 'Verified engine numbers stay in this panel until you save them as their own setup. They are not copied into the fields below.'}</AppText>
             {engineMode === 'verified' && engineSolution.success && engineSolution.values && verifiedAllowed ? <Button title="SAVE VERIFIED ENGINE SOLUTION" onPress={() => {
               if (!engineSolution.values) return;
               const next = commitSetup(null, {
@@ -703,8 +907,9 @@ export default function App() {
         </ScrollView>
         <Card><View style={styles.rowBetween}><View><AppText style={styles.cardHeading}>{tuneTab}</AppText><AppText style={styles.smallMuted}>User-entered · unit and range not verified</AppText></View>
           <Button title="CLEAR" compact onPress={() => { setManualInputs(old => ({ ...old, [tuneTab]: [] })); setValues(old => { const next = { ...old }; delete next[tuneTab]; return next; }); }} /></View>
+          {tuneTab === 'Gearing' ? <Notice>GEARING — NOT YET CALIBRATED · The gearing solver is not surfaced. Leave blanks or type your own notes. Absence is intentional, not a silent omission.</Notice> : null}
           {(PARAMS[tuneTab] || []).map((parameter, index) => <View key={parameter} style={styles.parameterRow}>
-            <View style={styles.parameterInfo}><AppText style={styles.parameterName}>{parameter}</AppText><AppText style={styles.micro}>No official slider range</AppText></View>
+            <View style={styles.parameterInfo}><AppText style={styles.parameterName}>{parameter}</AppText><AppText style={styles.micro}>{tuneTab === 'Gearing' ? 'Not yet calibrated' : 'No official slider range'}</AppText></View>
             <TextInput accessibilityLabel={parameter} value={manualInputs[tuneTab]?.[index] || ''} onChangeText={text => setManualInputs(old => { const next = [...(old[tuneTab] || [])]; next[index] = text; return { ...old, [tuneTab]: next }; })} placeholder="—" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.manualValueInput} />
           </View>)}
           <Notice>Values you type are saved as your notes. They are not checked against a game slider and they are not engine recommendations.</Notice>
@@ -933,8 +1138,13 @@ export default function App() {
     })}</View> : null}
     <Modal visible={addOpen} transparent animationType={preferences.reducedMotion ? 'none' : 'slide'} onRequestClose={() => { setAddOpen(false); setEditingVehicleId(null); }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
-        <View style={styles.modalSheet}><View style={styles.modalHeader}><View><Label>Garage</Label><AppText style={styles.cardHeading}>{editingVehicleId ? 'Edit vehicle' : 'Add vehicle'}</AppText></View><Button title="CLOSE" compact variant="quiet" onPress={() => { setAddOpen(false); setEditingVehicleId(null); }} /></View>
+        <View style={styles.modalSheet}><View style={styles.modalHeader}><View><Label>Garage</Label><AppText style={styles.cardHeading}>{editingVehicleId ? 'Edit vehicle' : vehicleFormMode === 'quick' ? 'Quick identity' : 'Add vehicle'}</AppText></View><Button title="CLOSE" compact variant="quiet" onPress={() => { setAddOpen(false); setEditingVehicleId(null); }} /></View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
+            {!editingVehicleId ? <View style={styles.chipWrap}>
+              <Chip title="Quick identity" selected={vehicleFormMode === 'quick'} onPress={() => setVehicleFormMode('quick')} />
+              <Chip title="Full profile" selected={vehicleFormMode === 'full'} onPress={() => setVehicleFormMode('full')} />
+            </View> : null}
+            {vehicleFormMode === 'quick' ? <Notice>QUICK PATH · Manufacturer, model, game, mass, front %, drivetrain, and PI. Other physicals stay blank unless you switch to full profile. Nothing is invented.</Notice> : null}
             <Label>Game</Label><View style={styles.chipWrap}>{GAMES.map(game => <Chip key={game} title={shortGame(game)} selected={draft.game === game} onPress={() => setDraft(current => ({ ...current, game }))} />)}</View>
             <Label>Units of the numbers below</Label><View style={styles.chipWrap}>{(['Metric', 'Imperial'] as const).map(system => <Chip key={system} title={system} selected={draftUnits === system} onPress={() => {
               const source = draftUnits;
@@ -952,29 +1162,39 @@ export default function App() {
             }} />)}</View>
             {!draftUnitsConfirmed ? <Notice>Unit provenance is missing. Choose the system already used by these numbers. They will not be converted until you do.</Notice> : null}
             <View style={styles.formGrid}>
-              <Field label="Year" value={draft.year} onChangeText={year => setDraft(current => ({ ...current, year }))} keyboardType="numeric" />
+              {vehicleFormMode === 'full' ? <Field label="Year" value={draft.year} onChangeText={year => setDraft(current => ({ ...current, year }))} keyboardType="numeric" /> : null}
               <Field label="Manufacturer" value={draft.make} onChangeText={make => setDraft(current => ({ ...current, make }))} />
               <Field label="Model" value={draft.model} onChangeText={model => setDraft(current => ({ ...current, model }))} />
               <Field label="Performance index" value={draft.pi} onChangeText={pi => setDraft(current => ({ ...current, pi }))} />
               <Field label={`Weight (${unitLabels(draftUnits).mass})`} value={draft.weight} onChangeText={weight => setDraft(current => ({ ...current, weight }))} keyboardType="decimal-pad" />
               <Field label="Front weight (%)" value={draft.front} onChangeText={front => setDraft(current => ({ ...current, front }))} keyboardType="decimal-pad" />
-              <Field label={`Power (${unitLabels(draftUnits).power})`} value={draft.power} onChangeText={power => setDraft(current => ({ ...current, power }))} keyboardType="decimal-pad" />
-              <Field label={`Torque (${unitLabels(draftUnits).torque})`} value={draft.torque} onChangeText={torque => setDraft(current => ({ ...current, torque }))} keyboardType="decimal-pad" />
-              <Field label={`Wheelbase (${unitLabels(draftUnits).length})`} value={draft.wheelbase} onChangeText={wheelbase => setDraft(current => ({ ...current, wheelbase }))} keyboardType="decimal-pad" />
-              <Field label={`Track width (${unitLabels(draftUnits).length})`} value={draft.track} onChangeText={track => setDraft(current => ({ ...current, track }))} keyboardType="decimal-pad" />
-              <Field label={`Tire diameter (${unitLabels(draftUnits).length})`} value={draft.tireDiameter} onChangeText={tireDiameter => setDraft(current => ({ ...current, tireDiameter }))} keyboardType="decimal-pad" />
-              <Field label="Engine configuration" value={draft.engineConfiguration} onChangeText={engineConfiguration => setDraft(current => ({ ...current, engineConfiguration }))} placeholder="User-entered, or leave blank" />
-              <Field label="Aspiration" value={draft.aspiration} onChangeText={aspiration => setDraft(current => ({ ...current, aspiration }))} placeholder="User-entered, or leave blank" />
-              <Field label="Tire note" value={draft.tireNote} onChangeText={tireNote => setDraft(current => ({ ...current, tireNote }))} placeholder="Compound or size you want to remember" />
+              {vehicleFormMode === 'quick' ? <>
+                <Field label={`Power (${unitLabels(draftUnits).power})`} value={draft.power} onChangeText={power => setDraft(current => ({ ...current, power }))} keyboardType="decimal-pad" placeholder="Needed for calculator" />
+                <Field label={`Torque (${unitLabels(draftUnits).torque})`} value={draft.torque} onChangeText={torque => setDraft(current => ({ ...current, torque }))} keyboardType="decimal-pad" placeholder="Needed for calculator" />
+                <Field label={`Wheelbase (${unitLabels(draftUnits).length})`} value={draft.wheelbase} onChangeText={wheelbase => setDraft(current => ({ ...current, wheelbase }))} keyboardType="decimal-pad" placeholder="Needed for calculator" />
+                <Field label={`Track width (${unitLabels(draftUnits).length})`} value={draft.track} onChangeText={track => setDraft(current => ({ ...current, track }))} keyboardType="decimal-pad" placeholder="Needed for calculator" />
+                <Field label={`Tire diameter (${unitLabels(draftUnits).length})`} value={draft.tireDiameter} onChangeText={tireDiameter => setDraft(current => ({ ...current, tireDiameter }))} keyboardType="decimal-pad" placeholder="Needed for calculator" />
+              </> : <>
+                <Field label={`Power (${unitLabels(draftUnits).power})`} value={draft.power} onChangeText={power => setDraft(current => ({ ...current, power }))} keyboardType="decimal-pad" />
+                <Field label={`Torque (${unitLabels(draftUnits).torque})`} value={draft.torque} onChangeText={torque => setDraft(current => ({ ...current, torque }))} keyboardType="decimal-pad" />
+                <Field label={`Wheelbase (${unitLabels(draftUnits).length})`} value={draft.wheelbase} onChangeText={wheelbase => setDraft(current => ({ ...current, wheelbase }))} keyboardType="decimal-pad" />
+                <Field label={`Track width (${unitLabels(draftUnits).length})`} value={draft.track} onChangeText={track => setDraft(current => ({ ...current, track }))} keyboardType="decimal-pad" />
+                <Field label={`Tire diameter (${unitLabels(draftUnits).length})`} value={draft.tireDiameter} onChangeText={tireDiameter => setDraft(current => ({ ...current, tireDiameter }))} keyboardType="decimal-pad" />
+                <Field label="Engine configuration" value={draft.engineConfiguration} onChangeText={engineConfiguration => setDraft(current => ({ ...current, engineConfiguration }))} placeholder="User-entered, or leave blank" />
+                <Field label="Aspiration" value={draft.aspiration} onChangeText={aspiration => setDraft(current => ({ ...current, aspiration }))} placeholder="User-entered, or leave blank" />
+                <Field label="Tire note" value={draft.tireNote} onChangeText={tireNote => setDraft(current => ({ ...current, tireNote }))} placeholder="Compound or size you want to remember" />
+              </>}
             </View>
-            <Field label="Notes" value={draft.notes} onChangeText={notes => setDraft(current => ({ ...current, notes }))} multiline />
+            {vehicleFormMode === 'full' ? <Field label="Notes" value={draft.notes} onChangeText={notes => setDraft(current => ({ ...current, notes }))} multiline /> : null}
             <Label>Drivetrain</Label><View style={styles.chipWrap}>{(['AWD', 'RWD', 'FWD'] as Drivetrain[]).map(item => <Chip key={item} title={item} selected={draft.drivetrain === item} onPress={() => setDraft(current => ({ ...current, drivetrain: item }))} />)}</View>
-            <Label>Adjustable aero on this build</Label><View style={styles.chipWrap}>
-              <Chip title="Unknown" selected={draft.adjustableAero === null} onPress={() => setDraft(current => ({ ...current, adjustableAero: null }))} />
-              <Chip title="No" selected={draft.adjustableAero === false} onPress={() => setDraft(current => ({ ...current, adjustableAero: false }))} />
-              <Chip title="Yes" selected={draft.adjustableAero === true} onPress={() => setDraft(current => ({ ...current, adjustableAero: true }))} />
-            </View>
-            <Button title={editingVehicleId ? 'SAVE PROFILE' : 'CREATE VEHICLE'} variant="primary" onPress={saveVehicle} />
+            {vehicleFormMode === 'full' ? <>
+              <Label>Adjustable aero on this build</Label><View style={styles.chipWrap}>
+                <Chip title="Unknown" selected={draft.adjustableAero === null} onPress={() => setDraft(current => ({ ...current, adjustableAero: null }))} />
+                <Chip title="No" selected={draft.adjustableAero === false} onPress={() => setDraft(current => ({ ...current, adjustableAero: false }))} />
+                <Chip title="Yes" selected={draft.adjustableAero === true} onPress={() => setDraft(current => ({ ...current, adjustableAero: true }))} />
+              </View>
+            </> : null}
+            <Button title={editingVehicleId ? 'SAVE PROFILE' : vehicleFormMode === 'quick' ? 'SAVE & OPEN TUNE' : 'CREATE VEHICLE'} variant="primary" onPress={saveVehicle} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

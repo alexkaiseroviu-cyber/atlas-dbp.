@@ -3,7 +3,7 @@
  * Supports verified, user-entered, imported, and unverified records.
  * Does not fabricate specifications. Missing authoritative data is explicitly marked.
  */
-import { EvidenceStatus, Evidence, missing } from './domain';
+import { missing, type Evidence, type EvidenceStatus } from './domain.ts';
 
 export type GameId = 'FH5' | 'FH6' | 'FM2023';
 
