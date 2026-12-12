@@ -2,6 +2,7 @@
  * Game-specific tuning range database.
  * Ranges remain unverified until evidence-backed data is imported.
  * Unverified ranges are never presented as confirmed game data.
+ * Production composition paths must call isProductionRangeVerified before use.
  */
 import { EvidenceStatus } from './domain';
 import { GameId } from './vehicleData';
@@ -21,17 +22,25 @@ export type TuningRange = {
   internalUnit: string;
   verificationStatus: EvidenceStatus;
   source: string;
-  applicability: string; // e.g. "all", "with-upgrade-X"
+  applicability: string;
 };
 
-// Placeholder structure; actual values must come from captured game data.
-// Current fixtures in engine data are isolated and marked unconfirmed.
+// Empty until captured game data is supplied. Engine fixtures stay isolated in third_party data.
 export const RANGE_REGISTRY: TuningRange[] = [];
 
 export function getRangesForGame(gameId: GameId): TuningRange[] {
   return RANGE_REGISTRY.filter(r => r.gameId === gameId);
 }
 
-export function validateRange(range: TuningRange): boolean {
-  return range.min < range.max && range.increment > 0 && range.verificationStatus !== 'verified' || true; // verified only when evidence provided
+export function isProductionRangeVerified(gameId: GameId, parameter: TuningParameter): boolean {
+  const range = RANGE_REGISTRY.find(r => r.gameId === gameId && r.parameter === parameter);
+  return Boolean(range && range.verificationStatus === 'verified');
+}
+
+export function validateRange(range: TuningRange): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (range.min >= range.max) errors.push('min must be < max');
+  if (range.increment <= 0) errors.push('increment must be > 0');
+  if (range.verificationStatus === 'verified' && !range.source) errors.push('verified ranges require a source');
+  return { valid: errors.length === 0, errors };
 }

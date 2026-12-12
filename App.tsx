@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
+import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
 import { validateTuningRequest } from './src/domain';
 import { LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
@@ -340,10 +341,36 @@ export default function App() {
         if (value.trim()) parsePhysicalNumber(value, field);
       }
     } catch (error) { Alert.alert('Check vehicle data', error instanceof Error ? error.message : 'Enter numeric values only.'); return; }
+    const gameMap: Record<string, GameId> = { 'Forza Horizon 5': 'FH5', 'Forza Horizon 6': 'FH6', 'Forza Motorsport (2023)': 'FM2023' };
+    const gameId = gameMap[draft.game] || 'FH5';
+    const rich = createUserVehicle({
+      gameId,
+      manufacturer: draft.make.trim(),
+      model: draft.model.trim(),
+      year: draft.year.trim() ? { value: Number(draft.year), status: 'user_entered' } : undefined,
+      drivetrain: draft.drivetrain !== 'Unknown' ? { value: draft.drivetrain as any, status: 'user_entered' } : undefined,
+      engineConfiguration: draft.engineConfiguration.trim() ? { value: draft.engineConfiguration.trim(), status: 'user_entered' } : undefined,
+      aspiration: draft.aspiration.trim() ? { value: draft.aspiration.trim(), status: 'user_entered' } : undefined,
+      powerKw: draft.power.trim() ? { value: Number(draft.power), status: 'user_entered' } : undefined,
+      torqueNm: draft.torque.trim() ? { value: Number(draft.torque), status: 'user_entered' } : undefined,
+      massKg: draft.weight.trim() ? { value: Number(draft.weight), status: 'user_entered' } : undefined,
+      frontWeightFraction: draft.front.trim() ? { value: Number(draft.front) / 100, status: 'user_entered' } : undefined,
+      wheelbaseM: draft.wheelbase.trim() ? { value: Number(draft.wheelbase), status: 'user_entered' } : undefined,
+      trackM: draft.track.trim() ? { value: Number(draft.track), status: 'user_entered' } : undefined,
+      tireDiameterM: draft.tireDiameter.trim() ? { value: Number(draft.tireDiameter), status: 'user_entered' } : undefined,
+      pi: draft.pi.trim() ? { value: draft.pi.trim(), status: 'user_entered' } : undefined,
+      adjustableAero: draft.adjustableAero !== null ? { value: draft.adjustableAero, status: 'user_entered' } : undefined,
+      notes: draft.notes.trim(),
+    });
+    const validation = validateVehicleRecord(rich);
+    if (!validation.valid) {
+      Alert.alert('Vehicle data rejected', validation.errors.join('\n'));
+      return;
+    }
     const existing = editingVehicleId ? vehicles.find(item => item.id === editingVehicleId) : undefined;
     const firstBuild: BuildProfile = { id: uid(), name: 'Stock / unconfigured', upgrades: {}, updatedAt: Date.now() };
     const next: Vehicle = {
-      ...(existing || {} as Vehicle), id: existing?.id || uid(), game: draft.game, year: draft.year.trim(), make: draft.make.trim(), model: draft.model.trim(),
+      ...(existing || {} as Vehicle), id: existing?.id || rich.id, game: draft.game, year: draft.year.trim(), make: draft.make.trim(), model: draft.model.trim(),
       pi: draft.pi.trim(), className: (draft.pi.trim() || '—').split(' ')[0], weight: draft.weight.trim(), front: draft.front.trim(), drivetrain: draft.drivetrain,
       power: draft.power.trim(), torque: draft.torque.trim(), wheelbase: draft.wheelbase.trim(), track: draft.track.trim(), tireDiameter: draft.tireDiameter.trim(),
       engineConfiguration: draft.engineConfiguration.trim(), aspiration: draft.aspiration.trim(), tireNote: draft.tireNote.trim(), notes: draft.notes.trim(),
