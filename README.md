@@ -1,5 +1,7 @@
 # ATLAS Studio
 
+> **Repository split:** ATLAS Studio is moving to a dedicated repository (`alexkaiseroviu-cyber/atlas-studio`). This `atlas-dbp.` repo remains the home for the prior Forza tuning workstation / legacy trees. Prefer the Studio repo for product development.
+
 Professional mobile **3D scanning & asset production** platform.
 
 Capture real-world objects, reconstruct preview meshes, inspect and edit geometry, and export packages for Blender, Unreal Engine 5, Unity, Godot, and other DCC tools.
