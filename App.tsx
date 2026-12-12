@@ -8,7 +8,7 @@ import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
-import { EMPTY_VEHICLE_CATALOG, searchVehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
+import { EMPTY_VEHICLE_CATALOG, importVehicleCatalog, searchVehicleCatalog, type VehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
 import { validateTuningRequest } from './src/domain';
 import { inspectImportedDashPacketHex, LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
@@ -70,6 +70,7 @@ const PARAMS: Record<string, string[]> = {
   Differential: ['Front acceleration', 'Front deceleration', 'Rear acceleration', 'Rear deceleration'],
 };
 const PARSER = telemetryParserStatus();
+const VEHICLE_CATALOG_STORAGE_KEY = '@atlas-dbp/vehicle-catalog/v1';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const cloneValues = (): TuneValues => ({});
 function parsePhysicalNumber(value: string, field: string): number {
@@ -259,6 +260,10 @@ export default function App() {
   const [garageGame, setGarageGame] = useState('All');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogGame, setCatalogGame] = useState<VehicleGameId>('FH5');
+  const [vehicleCatalog, setVehicleCatalog] = useState<VehicleCatalog>(EMPTY_VEHICLE_CATALOG);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogImportText, setCatalogImportText] = useState('');
+  const [catalogImportError, setCatalogImportError] = useState('');
   const [draftUnits, setDraftUnits] = useState<UnitSystem>('Metric');
   const [draftUnitsConfirmed, setDraftUnitsConfirmed] = useState(true);
   const [setupQuery, setSetupQuery] = useState('');
@@ -302,6 +307,20 @@ export default function App() {
         const restored = await restoreWorkspace(AsyncStorage);
         if (!alive) return;
         const data = restored.workspace;
+        const savedCatalog = await AsyncStorage.getItem(VEHICLE_CATALOG_STORAGE_KEY);
+        if (savedCatalog) {
+          try {
+            const parsedCatalog: unknown = JSON.parse(savedCatalog);
+            if (parsedCatalog && typeof parsedCatalog === 'object' && !Array.isArray(parsedCatalog)) {
+              const candidate = parsedCatalog as Partial<VehicleCatalog>;
+              if (candidate.schemaVersion === 1 && Array.isArray(candidate.records) && Array.isArray(candidate.sources)) {
+                const validated = importVehicleCatalog(EMPTY_VEHICLE_CATALOG, candidate.records, candidate.sources);
+                if (validated.committed) setVehicleCatalog(validated.catalog);
+                else setRecoveryMessage('The saved vehicle catalog failed validation and was not loaded. Original catalog data remains unchanged.');
+              } else setRecoveryMessage('The saved vehicle catalog has an unsupported schema and was not loaded.');
+            }
+          } catch { setRecoveryMessage('The saved vehicle catalog could not be parsed and was not loaded.'); }
+        }
         setPersistenceWritable(restored.status !== 'recovered');
         setVehicles(migrateVehicles(data.vehicles));
         setTunes(migrateTunes(data.tunes));
@@ -313,7 +332,7 @@ export default function App() {
         if (data.recovery.length) setRecoveryMessage(data.recovery.join(' '));
       } catch (error) {
         setRecoveryMessage(`Local workspace could not be read: ${error instanceof Error ? error.message : 'storage error'}. No records were invented.`);
-      } finally { if (alive) setLoaded(true); }
+      } finally { if (alive) { setCatalogLoaded(true); setLoaded(true); } }
     })();
     return () => { alive = false; };
   }, []);
@@ -322,6 +341,13 @@ export default function App() {
     saveWorkspace(AsyncStorage, { version: 3, vehicles, tunes, sessions, preferences, selectedVehicleId: selectedVehicleId || null, recovery: [] })
       .catch(error => Alert.alert('Storage warning', `The latest local changes could not be saved: ${error instanceof Error ? error.message : 'unknown storage error'}`));
   }, [loaded, persistenceWritable, vehicles, tunes, sessions, preferences, selectedVehicleId]);
+
+  useEffect(() => {
+    if (!catalogLoaded) return;
+    AsyncStorage.setItem(VEHICLE_CATALOG_STORAGE_KEY, JSON.stringify(vehicleCatalog)).catch(error =>
+      Alert.alert('Catalog storage warning', 'The vehicle catalog could not be saved locally: ' + (error instanceof Error ? error.message : 'storage error')),
+    );
+  }, [catalogLoaded, vehicleCatalog]);
 
   const vehicle = vehicles.find(item => item.id === selectedVehicleId) || vehicles[0] || EMPTY_VEHICLE;
   const hasVehicle = vehicles.some(item => item.id === vehicle.id);
@@ -714,6 +740,33 @@ export default function App() {
       } },
     ]);
   };
+  const importOfflineCatalog = () => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(catalogImportText); }
+    catch { setCatalogImportError('The catalog text is not valid JSON.'); return; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      setCatalogImportError('Catalog import must be a JSON object with schemaVersion, sources, and records.');
+      return;
+    }
+    const input = parsed as Partial<VehicleCatalog>;
+    if (input.schemaVersion !== 1 || !Array.isArray(input.sources) || !Array.isArray(input.records)) {
+      setCatalogImportError('Expected schemaVersion 1 with sources and records arrays.');
+      return;
+    }
+    const report = importVehicleCatalog(vehicleCatalog, input.records, input.sources);
+    if (!report.committed) {
+      const details = report.issues.map(issue => issue.message).concat(
+        report.duplicateCandidates.map(item => 'Duplicate identity: ' + item.candidateId + ' matches ' + item.existingId + '.'),
+      );
+      setCatalogImportError(details.slice(0, 8).join(' ') || 'Catalog import was rejected. No records were changed.');
+      return;
+    }
+    setVehicleCatalog(report.catalog);
+    setCatalogImportText('');
+    setCatalogImportError('');
+    Alert.alert('Catalog imported', report.acceptedCount + ' record(s) added. ' + report.conflicts.length + ' conflicted record(s) were preserved for review; ' + report.reviewRequired.length + ' record(s) need review. The Garage was not modified.');
+  };
+
   const resetWorkspace = () => Alert.alert('Erase local workspace?', 'This deletes vehicles, builds, setups, user-entered lap notes, and preferences stored by ATLAS on this device.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Erase', style: 'destructive', onPress: async () => {
@@ -728,7 +781,7 @@ export default function App() {
   ]);
 
   const visibleVehicles = vehicles.filter(item => vehicleMatches(item, garageQuery, garageGame));
-  const catalogResults = searchVehicleCatalog(EMPTY_VEHICLE_CATALOG, catalogQuery, { gameId: catalogGame });
+  const catalogResults = searchVehicleCatalog(vehicleCatalog, catalogQuery, { gameId: catalogGame });
   const visibleTunes = tunes.filter(item => setupMatches(item, `${vehicles.find(v => v.id === item.vehicleId)?.make || ''} ${vehicles.find(v => v.id === item.vehicleId)?.model || ''}`, setupQuery, setupGame, setupVehicle, setupDiscipline));
   const disciplineOptions = ['All', ...new Set(tunes.map(item => item.discipline).filter(Boolean))];
   const metricRows: [string, string][] = [
@@ -779,10 +832,11 @@ export default function App() {
         {([{ id: 'FH5', label: 'HORIZON 5' }, { id: 'FH6', label: 'HORIZON 6' }, { id: 'FM2023', label: 'MOTORSPORT' }] as const).map(game => <Chip key={game.id} title={game.label} selected={catalogGame === game.id} onPress={() => setCatalogGame(game.id)} />)}
       </View>
       <TextInput accessibilityLabel="Search vehicle database" value={catalogQuery} onChangeText={setCatalogQuery} placeholder="Search verified manufacturer or model" placeholderTextColor={palette.muted} style={styles.input} />
-      {catalogResults.length === 0 ? <Notice>No verified, redistributable vehicle records are currently embedded for {catalogGame}. This database is separate from your garage; no placeholder vehicles or specifications are inserted.</Notice> : catalogResults.map(record => <Card key={record.id}>
+      {catalogResults.length === 0 ? <Notice>No vehicle records are currently stored for {catalogGame}. Import a locally sourced catalog below. No placeholder vehicles or specifications are inserted.</Notice> : catalogResults.map(record => <Card key={record.id}>
         <View style={styles.heroTop}><View style={styles.heroIdentity}><Label>{record.gameId} · {record.recordStatus.replace(/_/g, ' ')}</Label><AppText style={styles.cardHeading}>{record.displayName.value || ((record.manufacturer.value || 'Unknown') + ' ' + (record.model.value || 'Vehicle'))}</AppText><AppText style={styles.smallMuted}>{record.modelYear.value ?? 'Year not verified'} · {record.category.value || 'Category unavailable'}</AppText></View></View>
         <View style={styles.heroMetrics}><Stat value={record.drivetrain.value || '—'} label="Layout" /><Stat value={record.powerKilowatts.value === null ? '—' : String(record.powerKilowatts.value)} label="kW" /><Stat value={record.massKilograms.value === null ? '—' : String(record.massKilograms.value)} label="kg" /></View>
       </Card>)}
+      <Card><Label>Offline catalog import · schema 1</Label><AppText style={styles.smallMuted}>Paste a JSON catalog containing sources and records. Imports are validated atomically and stored locally, separately from Garage profiles. Duplicate identities reject the batch; conflicted records remain marked for review.</AppText><TextInput accessibilityLabel="Offline vehicle catalog JSON" value={catalogImportText} onChangeText={setCatalogImportText} multiline placeholder="Paste catalog JSON" placeholderTextColor={palette.muted} style={[styles.input, styles.exportBox]} /><Button title="VALIDATE AND IMPORT CATALOG" variant="primary" disabled={!catalogImportText.trim()} onPress={importOfflineCatalog} />{catalogImportError ? <Notice>{catalogImportError}</Notice> : null}<AppText style={styles.micro}>{vehicleCatalog.records.length} locally stored record(s) · {vehicleCatalog.sources.length} source(s) · offline</AppText></Card>
 
       <SectionTitle title="Filter" trailing={`${visibleVehicles.length} SHOWN`} />
       <TextInput accessibilityLabel="Search vehicles" value={garageQuery} onChangeText={setGarageQuery} placeholder="Search make, model, year, PI, drivetrain" placeholderTextColor={palette.muted} style={styles.input} />
