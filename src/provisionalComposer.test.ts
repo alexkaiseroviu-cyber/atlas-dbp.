@@ -4,6 +4,7 @@ import {
   DEFAULT_STYLE_CONTROLS,
   diffProvisionalSolutions,
   formatProvisionalCopy,
+  FORZA_MENU_CATEGORY_ORDER,
   GEARING_DEFERRED,
   isVerifiedProductionPathOpen,
   type ProvisionalSolution,
@@ -43,6 +44,12 @@ for (const item of baselineSolution.ordered) {
 }
 assert.equal(baselineSolution.gearing.status, GEARING_DEFERRED.status);
 assert.match(baselineSolution.gearing.message, /not yet calibrated/i);
+// Neutral style must keep corner-weight spring share (front-biased car => front spring >= rear).
+assert.ok(baselineSolution.values.spring_front.stepped >= baselineSolution.values.spring_rear.stepped);
+// Negative half-steps must round away from zero like std::round (camber uses 0.1 steps).
+// track 1.375 => raw camber_front = -1.55; std::round => -1.6 (JS Math.round would give -1.5).
+const negativeCamber = requireSolution(composeProvisional({ ...vehicle, trackM: 1.375 }, DEFAULT_STYLE_CONTROLS));
+assert.equal(negativeCamber.values.camber_front.stepped, -1.6);
 
 const stifferSolution = requireSolution(composeProvisional(vehicle, {
   ...DEFAULT_STYLE_CONTROLS,
@@ -63,10 +70,13 @@ const copy = formatProvisionalCopy(stifferSolution, {
   pi: 'S1 900',
 });
 assert.match(copy, /unconfirmed_fixture/);
-assert.match(copy, /\[Tires\]/);
-assert.match(copy, /\[Springs\]/);
 assert.match(copy, /Gearing — not yet calibrated/);
 assert.match(copy, /NOT verified game data/);
+const categoryHeaders = [...copy.matchAll(/^\[([^\]]+)\]$/gm)].map(match => match[1]);
+assert.deepEqual(categoryHeaders, [...FORZA_MENU_CATEGORY_ORDER]);
+assert.ok(categoryHeaders.indexOf('Gearing') === categoryHeaders.indexOf('Tires') + 1);
+assert.ok(categoryHeaders.indexOf('Aero') === categoryHeaders.indexOf('Damping') + 1);
+assert.ok(categoryHeaders.indexOf('Brake') === categoryHeaders.indexOf('Aero') + 1);
 
 const bad = composeProvisional({ ...vehicle, massKg: -1 });
 assert.equal(bad.ok, false);

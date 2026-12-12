@@ -35,7 +35,10 @@ type Vehicle = {
   physicalInputSource?: 'user-entered'; physicalInputUnits?: UnitSystem; adjustableAero?: boolean | null;
 };
 type Tune = StoredTune;
-type QuickIdentity = { game: Game; make: string; model: string; pi: string; weight: string; front: string; drivetrain: Drivetrain; vehicleId?: string };
+type QuickIdentity = {
+  game: Game; make: string; model: string; pi: string; weight: string; front: string; drivetrain: Drivetrain;
+  units: UnitSystem; power?: string; torque?: string; wheelbase?: string; track?: string; tireDiameter?: string; vehicleId?: string;
+};
 type Preferences = {
   units: UnitSystem; precision: 0 | 1 | 2; haptics: boolean; preferredGame?: Game; onboardingComplete?: boolean; reducedMotion?: boolean;
   lastQuickIdentity?: QuickIdentity;
@@ -322,17 +325,23 @@ export default function App() {
     setEngineCapabilities(null);
     setEngineSolution(null);
     setEngineMode(null);
-    setProvisionalSolution(null);
-    setProvisionalBaseline(null);
-    setProvisionalDeltas([]);
-    setProvisionalError('');
-    setCopyText('');
     setStyleControls(DEFAULT_STYLE_CONTROLS);
     const gameId = ENGINE_GAME[vehicle.game];
     if (gameId === undefined) { setEngineCapabilities({ available: false, error: 'No engine mapping exists for this game.' }); return () => { active = false; }; }
     getEngineCapabilities(gameId).then(result => { if (active) setEngineCapabilities(result); });
     return () => { active = false; };
   }, [vehicle.id, vehicle.game]);
+  useEffect(() => {
+    // Physical edits keep the same vehicle id/game; clear stale provisional numbers so copy cannot outlive inputs.
+    setProvisionalSolution(null);
+    setProvisionalBaseline(null);
+    setProvisionalDeltas([]);
+    setProvisionalError('');
+    setCopyText('');
+  }, [
+    vehicle.id, vehicle.weight, vehicle.front, vehicle.power, vehicle.torque, vehicle.wheelbase, vehicle.track,
+    vehicle.tireDiameter, vehicle.drivetrain, vehicle.physicalInputUnits, vehicle.adjustableAero,
+  ]);
 
   const updateVehicle = (id: string, patch: Partial<Vehicle> | ((current: Vehicle) => Vehicle)) => setVehicles(list => list.map(item => {
     if (item.id !== id) return item;
@@ -364,17 +373,23 @@ export default function App() {
     setEditingVehicleId(null);
     setVehicleFormMode(mode);
     const last = preferences.lastQuickIdentity;
+    const reuse = mode === 'quick' && last;
     setDraft({
       ...EMPTY_DRAFT,
       game: last?.game && last.game !== 'Unknown' ? last.game : (preferences.preferredGame && preferences.preferredGame !== 'Unknown' ? preferences.preferredGame : 'Forza Horizon 5'),
-      make: mode === 'quick' && last ? last.make : '',
-      model: mode === 'quick' && last ? last.model : '',
-      pi: mode === 'quick' && last ? last.pi : '',
-      weight: mode === 'quick' && last ? last.weight : '',
-      front: mode === 'quick' && last ? last.front : '',
-      drivetrain: mode === 'quick' && last?.drivetrain ? last.drivetrain : 'Unknown',
+      make: reuse ? last.make : '',
+      model: reuse ? last.model : '',
+      pi: reuse ? last.pi : '',
+      weight: reuse ? last.weight : '',
+      front: reuse ? last.front : '',
+      power: reuse ? (last.power || '') : '',
+      torque: reuse ? (last.torque || '') : '',
+      wheelbase: reuse ? (last.wheelbase || '') : '',
+      track: reuse ? (last.track || '') : '',
+      tireDiameter: reuse ? (last.tireDiameter || '') : '',
+      drivetrain: reuse && last.drivetrain ? last.drivetrain : 'Unknown',
     });
-    setDraftUnits(preferences.units);
+    setDraftUnits(reuse && last.units ? last.units : preferences.units);
     setDraftUnitsConfirmed(true);
     setAddOpen(true);
   };
@@ -448,7 +463,8 @@ export default function App() {
       ...current,
       lastQuickIdentity: {
         game: next.game, make: next.make, model: next.model, pi: next.pi, weight: next.weight, front: next.front,
-        drivetrain: next.drivetrain, vehicleId: next.id,
+        drivetrain: next.drivetrain, units: draftUnits, power: next.power, torque: next.torque,
+        wheelbase: next.wheelbase, track: next.track, tireDiameter: next.tireDiameter, vehicleId: next.id,
       },
     }));
     setEditingVehicleId(null);

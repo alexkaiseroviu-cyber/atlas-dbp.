@@ -183,8 +183,12 @@ function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
 }
 
+/** Match C++ std::round half-away-from-zero used by the engine fixture composer. */
 function roundStep(x: number, step: number): number {
-  return Math.round(x / step) * step;
+  if (!(step > 0) || !Number.isFinite(x)) return x;
+  const scaled = x / step;
+  const sign = scaled < 0 ? -1 : 1;
+  return sign * Math.round(Math.abs(scaled)) * step;
 }
 
 function clampStyle(style: StyleControls): StyleControls {
@@ -253,8 +257,9 @@ export function composeProvisional(
   let wheelF = 4 * wf * hzF * hzF / 1000;
   let wheelR = 4 * wr * hzR * hzR / 1000;
 
-  // overallBalance: shift spring share front/rear without inventing absolute scale.
-  const springShare = clamp(0.5 + style.overallBalance * 0.15, 0.35, 0.65);
+  // overallBalance offsets the fixture corner-weight spring share; neutral keeps wheelF/(wheelF+wheelR).
+  const baseShare = wheelF / (wheelF + wheelR);
+  const springShare = clamp(baseShare + style.overallBalance * 0.15, 0.35, 0.65);
   const springTotal = (wheelF + wheelR) * style.rideStiffness;
   wheelF = springTotal * springShare;
   wheelR = springTotal * (1 - springShare);
@@ -264,8 +269,9 @@ export function composeProvisional(
   let rideFront = 8 - vehicle.massKg / 2000;
   let rideRear = rideFront + 0.2;
 
-  const cf = 2 * Math.sqrt(Math.max(1, wheelF * 1000 * wf / G)) * 0.18 * style.rideStiffness;
-  const cr = 2 * Math.sqrt(Math.max(1, wheelR * 1000 * wr / G)) * 0.18 * style.rideStiffness;
+  // Damper rates follow the already ride-scaled wheel rates (do not multiply rideStiffness again).
+  const cf = 2 * Math.sqrt(Math.max(1, wheelF * 1000 * wf / G)) * 0.18;
+  const cr = 2 * Math.sqrt(Math.max(1, wheelR * 1000 * wr / G)) * 0.18;
   let bumpFront = cf * 0.35;
   let bumpRear = cr * 0.35;
   let reboundFront = cf * 0.65;
@@ -392,6 +398,21 @@ export function diffProvisionalSolutions(
   return deltas;
 }
 
+/** Forza tune-screen category order used by copy output. */
+export const FORZA_MENU_CATEGORY_ORDER: MenuCategory[] = [
+  'Tires', 'Gearing', 'Alignment', 'Antiroll Bars', 'Springs', 'Damping', 'Aero', 'Brake', 'Differential',
+];
+
+function formatLabeledLine(item: LabeledTuneValue): string {
+  if (item.increment !== null && item.raw !== item.stepped) {
+    return `${item.menuLabel}: ${item.stepped} (raw ${item.raw.toFixed(4)}, step ${item.increment}) · ${item.evidence}`;
+  }
+  if (item.increment !== null) {
+    return `${item.menuLabel}: ${item.stepped} (step ${item.increment}) · ${item.evidence}`;
+  }
+  return `${item.menuLabel}: ${item.stepped} · ${item.evidence}`;
+}
+
 /** Game-menu-ordered copy block. Always includes evidence status. */
 export function formatProvisionalCopy(
   solution: ProvisionalSolution,
@@ -410,28 +431,25 @@ export function formatProvisionalCopy(
     '',
   ].filter((line): line is string => line !== null);
 
-  let currentCategory = '';
+  const byCategory = new Map<MenuCategory, LabeledTuneValue[]>();
   for (const item of solution.ordered) {
-    if (item.category !== currentCategory) {
-      currentCategory = item.category;
-      lines.push(`[${currentCategory}]`);
-    }
-    if (item.increment !== null && item.raw !== item.stepped) {
-      lines.push(`${item.menuLabel}: ${item.stepped} (raw ${item.raw.toFixed(4)}, step ${item.increment}) · ${item.evidence}`);
-    } else if (item.increment !== null) {
-      lines.push(`${item.menuLabel}: ${item.stepped} (step ${item.increment}) · ${item.evidence}`);
-    } else {
-      lines.push(`${item.menuLabel}: ${item.stepped} · ${item.evidence}`);
-    }
+    const list = byCategory.get(item.category) || [];
+    list.push(item);
+    byCategory.set(item.category, list);
   }
 
-  lines.push('');
-  lines.push(`[Gearing]`);
-  lines.push(`${solution.gearing.message} · evidence: ${solution.gearing.evidence}`);
-  lines.push('');
-  lines.push('[Aero]');
-  lines.push('Aero — not composed on this provisional path (adjustable-aero solvers stay unsupported). · evidence: unsupported');
-  lines.push('');
+  for (const category of FORZA_MENU_CATEGORY_ORDER) {
+    lines.push(`[${category}]`);
+    if (category === 'Gearing') {
+      lines.push(`${solution.gearing.message} · evidence: ${solution.gearing.evidence}`);
+    } else if (category === 'Aero') {
+      lines.push('Aero — not composed on this provisional path (adjustable-aero solvers stay unsupported). · evidence: unsupported');
+    } else {
+      for (const item of byCategory.get(category) || []) lines.push(formatLabeledLine(item));
+    }
+    lines.push('');
+  }
+
   lines.push('Style controls applied:');
   const s = solution.styleApplied;
   lines.push(`  overallBalance=${s.overallBalance}, turnEntry=${s.turnEntryBalance}, turnExit=${s.turnExitBalance}, rideStiffness=${s.rideStiffness}, rollStiffness=${s.rollStiffness}`);
