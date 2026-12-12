@@ -122,30 +122,70 @@ export function importVehicleCatalog(current: VehicleCatalog, rawRecords: unknow
   const conflicts: VehicleImportReport['conflicts'] = [];
   const missingFields: VehicleImportReport['missingFields'] = [];
   const reviewRequired: number[] = [];
-  const mergedSources = new Map(current.sources.map(source => [source.id,source]));
+  const mergedSources = new Map(current.sources.map(source => [source.id, source]));
+
   for (const source of incomingSources) {
-    if (!validateSource(source,-1,issues)) continue;
-    const prior = mergedSources.get(source.id);
-    if (prior && JSON.stringify(prior) !== JSON.stringify(source)) issues.push({ index:-1, code:'SOURCE_ID_CONFLICT', message:'Source ID ' + source.id + ' already exists with different metadata.' });
-    else mergedSources.set(source.id,source);
+    if (!validateSource(source, -1, issues)) continue;
+    const existing = mergedSources.get(source.id);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(source)) {
+      issues.push({ index: -1, code: 'SOURCE_ID_CONFLICT', message: 'Source ID ' + source.id + ' already exists with different metadata.' });
+    } else {
+      mergedSources.set(source.id, source);
+    }
   }
-  const sourceMap = new Map(incomingSources.map(source => [source.id,source]));
-  rawRecords.forEach((raw,index) => {
-    const result = validateVehicleCatalogRecord(raw,[...mergedSources.values()],index);
+
+  const availableSources = [...mergedSources.values()];
+  const identities = new Map<string, string>();
+  for (const existing of current.records) identities.set(identityKey(existing), existing.id);
+
+  rawRecords.forEach((raw, index) => {
+    const result = validateVehicleCatalogRecord(raw, availableSources, index);
     issues.push(...result.issues);
-    if (!result.valid || !result.record) { rejected.push(index); if (result.missingFields.length) missingFields.push({ index, fields:result.missingFields }); return; }
+    if (!result.valid || !result.record) {
+      rejected.push(index);
+      if (result.missingFields.length) missingFields.push({ index, fields: result.missingFields });
+      return;
+    }
+
     const record = result.record;
     const identity = identityKey(record);
-    const existing = current.records.find(item => identityKey(item) === identity) || accepted.find(item => identityKey(item) === identity);
-    if (existing) { duplicateCandidates.push({ index, existingId:existing.id, candidateId:record.id }); reviewRequired.push(index); return; }
-    if (record.recordStatus === 'CONFLICTED' || record.conflicts.length > 0) { conflicts.push({ index, vehicleId:record.id, fields:record.conflicts.map(item => item.field) }); reviewRequired.push(index); return; }
+    const existingId = identities.get(identity);
+    if (existingId) {
+      duplicateCandidates.push({ index, existingId, candidateId: record.id });
+      reviewRequired.push(index);
+      return;
+    }
+
+    identities.set(identity, record.id);
+    if (record.recordStatus === 'CONFLICTED' || record.conflicts.length > 0) {
+      conflicts.push({ index, vehicleId: record.id, fields: record.conflicts.map(item => item.field) });
+      reviewRequired.push(index);
+    }
     accepted.push(record);
     if (record.recordStatus !== 'VERIFIED') reviewRequired.push(index);
   });
+
   const sourceErrors = issues.some(issue => issue.index === -1);
   const committed = rejected.length === 0 && duplicateCandidates.length === 0 && !sourceErrors;
-  const catalog = committed ? { schemaVersion:1 as const, sources:[...mergedSources.values()].sort((a,b)=>a.id.localeCompare(b.id)), records:[...current.records,...accepted].sort((a,b)=>a.id.localeCompare(b.id)) } : current;
-  return { committed, acceptedCount:committed ? accepted.length : 0, rejectedCount:rejected.length, duplicateCandidates, conflicts, missingFields, reviewRequired:[...new Set(reviewRequired)].sort((a,b)=>a-b), issues, catalog };
+  const catalog = committed
+    ? {
+        schemaVersion: 1 as const,
+        sources: [...mergedSources.values()].sort((a, b) => a.id.localeCompare(b.id)),
+        records: [...current.records, ...accepted].sort((a, b) => a.id.localeCompare(b.id)),
+      }
+    : current;
+
+  return {
+    committed,
+    acceptedCount: committed ? accepted.length : 0,
+    rejectedCount: rejected.length,
+    duplicateCandidates,
+    conflicts,
+    missingFields,
+    reviewRequired: [...new Set(reviewRequired)].sort((a, b) => a - b),
+    issues,
+    catalog,
+  };
 }
 
 export function searchVehicleCatalog(catalog: VehicleCatalog, query: string, filters: { gameId?:VehicleGameId; manufacturer?:string; category?:string; drivetrain?:string; verification?:VerificationStatus } = {}): VehicleCatalogRecord[] {
