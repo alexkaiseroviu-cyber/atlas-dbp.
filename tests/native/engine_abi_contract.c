@@ -3,11 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CHECK(condition, message) do { if (!(condition)) { fprintf(stderr, "FAIL: %s\n", message); return 1; } } while (0)
+#define CHECK(condition, message) do { if (!(condition)) { fprintf(stderr, "FAIL: %s\\n", message); return 1; } } while (0)
 
 int main(void) {
-  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v3 required");
-  CHECK(strcmp(atlas_engine_version(), "0.8.0-tuning-intelligence-abi3") == 0, "unexpected engine version");
+  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v4 required");
+  CHECK(strcmp(atlas_engine_version(), "0.9.0-engineering-abi4") == 0, "unexpected engine version");
   CHECK(atlas_discipline_count() == ATLAS_DISCIPLINE_COUNT, "discipline count");
   CHECK(strcmp(atlas_feature_name(ATLAS_FEATURE_TUNING_INTELLIGENCE), "tuning_intelligence") == 0, "tuning intelligence feature");
   CHECK(atlas_game_count() == ATLAS_GAME_COUNT, "documented game count");
@@ -45,7 +45,7 @@ int main(void) {
     CHECK(atlas_compose_grip_street(game, ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES, &input, &output,
                                     notes, sizeof(notes), error, sizeof(error)) == 0,
           "production mode must refuse unconfirmed fixture ranges");
-    CHECK(error[0] != '\0', "verified-range refusal includes an error message");
+    CHECK(error[0] != '\\0', "verified-range refusal includes an error message");
   }
 
   atlas_phase2_vehicle_input invalid = {NAN, 0.55, 2.7, 1.6, 0.68, 2, 0, 400.0, 600.0};
@@ -54,9 +54,9 @@ int main(void) {
   char error[512] = {0};
   CHECK(atlas_compose_grip_street(ATLAS_GAME_FH5, 0, &invalid, &failed, NULL, 0, error, sizeof(error)) == 0,
         "non-finite input must be rejected");
-  CHECK(error[0] != '\0', "invalid input includes an error message");
+  CHECK(error[0] != '\\0', "invalid input includes an error message");
   CHECK(failed.spring_front == 0.0 && failed.adjusted_count == 0, "failed output is zeroed");
 
-  puts("ATLAS app C ABI contract: passed (real library; all three game adapters; fixture evidence and refusal gates)");
+  puts("ATLAS app C ABI contract: passed (ABI v4; real library; all three game adapters; fixture evidence and refusal gates)");
   return 0;
 }
