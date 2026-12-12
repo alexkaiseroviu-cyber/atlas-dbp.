@@ -28,6 +28,7 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
   const [projection, setProjection] = useState<CameraProjection>('perspective');
   const [orthoView, setOrthoView] = useState<OrthoView>('free');
   const [message, setMessage] = useState<string>('');
+  const [messageTone, setMessageTone] = useState<'success' | 'danger'>('success');
 
   const stats = useMemo(() => (asset ? meshStats(asset.mesh) : null), [asset]);
   const validation = useMemo(() => (asset ? validateMesh(asset.mesh) : null), [asset]);
@@ -44,6 +45,7 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
       onUpdateAsset({
         ...asset,
         mesh,
+        thumbnailColor: mesh.material.baseColorHex,
         updatedAt: Date.now(),
         polygonCount: nextStats.polygons,
         vertexCount: nextStats.vertices,
@@ -51,8 +53,10 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
         version: asset.version + 1,
         notes: asset.notes,
       });
+      setMessageTone('success');
       setMessage(note);
     } catch (error) {
+      setMessageTone('danger');
       setMessage(error instanceof Error ? error.message : String(error));
     }
   }
@@ -100,7 +104,7 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
       <Panel>
         <SectionTitle>Viewport</SectionTitle>
         <View style={styles.row}>
-          {(['solid', 'wireframe', 'material', 'texture'] as MeshShadingMode[]).map((mode) => (
+          {(['solid', 'wireframe', 'material'] as MeshShadingMode[]).map((mode) => (
             <Chip key={mode} label={mode} active={shading === mode} onPress={() => setShading(mode)} />
           ))}
         </View>
@@ -134,7 +138,7 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
             onPress={() => applyMesh((mesh) => decimateMesh(mesh, 0.25), 'Decimated to ~25%')}
           />
         </View>
-        {message ? <Text style={{ color: colors.success }}>{message}</Text> : null}
+        {message ? <Text style={{ color: messageTone === 'danger' ? colors.danger : colors.success }}>{message}</Text> : null}
       </Panel>
 
       <Panel>
@@ -160,7 +164,14 @@ export function EditorScreen({ asset, gridVisible, axisVisible, onUpdateAsset }:
               applyMesh(
                 (mesh) => ({
                   ...mesh,
-                  material: { ...mesh.material, roughness: 0.25, metallic: 0.9, name: 'Metal', baseColorHex: '#A8B0B8' },
+                  material: {
+                    ...mesh.material,
+                    roughness: 0.25,
+                    metallic: 0.9,
+                    name: 'Metal',
+                    baseColorHex: '#A8B0B8',
+                    baseColor: [0.66, 0.69, 0.72, 1],
+                  },
                 }),
                 'Applied metal material',
               )

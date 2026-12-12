@@ -106,8 +106,8 @@ export function buildExportArtifacts(
       }];
     case 'gltf':
       return [{
-        fileName: `${base}.gltf.json`,
-        mimeType: 'application/json',
+        fileName: `${base}.gltf`,
+        mimeType: 'model/gltf+json',
         encoding: 'utf8',
         data: exportGltfJson(mesh),
         format,

@@ -117,18 +117,22 @@ function WebMeshViewport({
         dragRef.current.yaw += dx * 0.01;
         dragRef.current.pitch = Math.max(-1.4, Math.min(1.4, dragRef.current.pitch + dy * 0.01));
       };
-      const onWheel = (event: WheelEvent) => {
-        event.preventDefault();
-      };
-
       canvas.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointermove', onPointerMove);
-      canvas.addEventListener('wheel', onWheel, { passive: false });
 
       const renderLoop = () => {
         animationId = requestAnimationFrame(renderLoop);
-        placeCamera(camera, orthoView, distance, projection === 'orthographic', radius, dragRef.current.yaw, dragRef.current.pitch);
+        placeCamera(
+          camera,
+          orthoView,
+          distance,
+          projection === 'orthographic',
+          radius,
+          dragRef.current.yaw,
+          dragRef.current.pitch,
+          size.width / Math.max(1, size.height),
+        );
         renderer.render(scene, camera);
       };
       renderLoop();
@@ -137,7 +141,6 @@ function WebMeshViewport({
         canvas.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('pointermove', onPointerMove);
-        canvas.removeEventListener('wheel', onWheel);
       };
     }
 
@@ -190,6 +193,7 @@ function placeCamera(
   radius: number,
   yaw: number,
   pitch: number,
+  aspect = 1,
 ) {
   if (view === 'free') {
     const x = distance * Math.cos(pitch) * Math.sin(yaw);
@@ -211,8 +215,8 @@ function placeCamera(
   camera.lookAt(0, 0, 0);
   if (orthographic && camera.isOrthographicCamera) {
     const span = Math.max(0.6, radius * 1.8);
-    camera.left = -span;
-    camera.right = span;
+    camera.left = -span * aspect;
+    camera.right = span * aspect;
     camera.top = span;
     camera.bottom = -span;
   }

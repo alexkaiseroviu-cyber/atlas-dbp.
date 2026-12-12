@@ -70,6 +70,21 @@ export function validateMesh(mesh: MeshData): MeshValidationResult {
     });
   }
 
+  let nonFinite = 0;
+  for (let i = 0; i < mesh.positions.length; i++) {
+    if (!Number.isFinite(mesh.positions[i])) nonFinite += 1;
+  }
+  for (let i = 0; i < mesh.normals.length; i++) {
+    if (!Number.isFinite(mesh.normals[i])) nonFinite += 1;
+  }
+  if (nonFinite > 0) {
+    issues.push({
+      code: 'non_finite',
+      severity: 'error',
+      message: `${nonFinite} non-finite position/normal components detected.`,
+    });
+  }
+
   const ok = !issues.some((issue) => issue.severity === 'error');
   return { ok, issues, vertices, triangles };
 }

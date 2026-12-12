@@ -9,43 +9,57 @@ export interface FrameQualityInput {
   overlapWithPrevious?: number;
   width: number;
   height: number;
+  /**
+   * When false/undefined, sharpness/exposure/overlap were not derived from pixels.
+   * Resolution can still gate acceptance; photometric scores are marked provisional.
+   */
+  metricsFromPixels?: boolean;
 }
 
 /**
  * Image quality gate used during guided capture.
- * When pixel analysis is unavailable (common on first web preview),
- * dimensions and provided metrics still drive accept/reject decisions.
+ * Photometric scores are only authoritative when `metricsFromPixels` is true.
  */
 export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQuality {
   const issues: string[] = [];
   const width = input.width;
   const height = input.height;
+  const shortSide = Math.min(width, height);
+  const longSide = Math.max(width, height);
 
-  if (width < 640 || height < 480) {
-    issues.push('Resolution below recommended 640×480.');
+  // Orientation-independent resolution gate (portrait or landscape).
+  const resolutionOk = shortSide >= 480 && longSide >= 640;
+  if (!resolutionOk) {
+    issues.push('Resolution below recommended 640×480 (either orientation).');
   }
 
-  const sharpness = clamp01(input.sharpness ?? 0.75);
+  const metricsFromPixels = input.metricsFromPixels === true;
+  const sharpness = clamp01(input.sharpness ?? (metricsFromPixels ? 0 : 0.7));
   const blurScore = 1 - sharpness;
-  const sharpnessOk = sharpness >= 0.35;
-  if (!sharpnessOk) issues.push('Image appears blurry — hold steady and retake.');
+  const sharpnessOk = metricsFromPixels ? sharpness >= 0.35 : true;
+  if (metricsFromPixels && !sharpnessOk) {
+    issues.push('Image appears blurry — hold steady and retake.');
+  }
 
-  const mean = clamp01(input.meanLuminance ?? 0.5);
-  // Exposure score: 1 at mid-gray, lower toward crush/blowout.
+  const mean = clamp01(input.meanLuminance ?? (metricsFromPixels ? 0 : 0.5));
   const exposureScore = 1 - Math.min(1, Math.abs(mean - 0.5) * 2);
-  const exposureOk = mean >= 0.18 && mean <= 0.85;
-  if (!exposureOk) {
+  const exposureOk = metricsFromPixels ? mean >= 0.18 && mean <= 0.85 : true;
+  if (metricsFromPixels && !exposureOk) {
     issues.push(mean < 0.18 ? 'Underexposed — add light or raise exposure.' : 'Overexposed — reduce exposure or glare.');
   }
 
-  const overlapHint = clamp01(input.overlapWithPrevious ?? 0.6);
-  if (overlapHint < 0.35) {
-    issues.push('Low overlap with previous frame — move slower around the object.');
-  } else if (overlapHint > 0.92) {
-    issues.push('Frames nearly identical — take a larger step around the object.');
+  const overlapHint = clamp01(input.overlapWithPrevious ?? (metricsFromPixels ? 0 : 0.6));
+  if (metricsFromPixels) {
+    if (overlapHint < 0.35) {
+      issues.push('Low overlap with previous frame — move slower around the object.');
+    } else if (overlapHint > 0.92) {
+      issues.push('Frames nearly identical — take a larger step around the object.');
+    }
+  } else {
+    issues.push('Sharpness/exposure/overlap not measured from pixels yet — provisional accept based on resolution.');
   }
 
-  const accepted = sharpnessOk && exposureOk && width >= 640 && height >= 480 && overlapHint >= 0.35;
+  const accepted = resolutionOk && sharpnessOk && exposureOk && (!metricsFromPixels || overlapHint >= 0.35);
 
   return {
     blurScore: round2(blurScore),

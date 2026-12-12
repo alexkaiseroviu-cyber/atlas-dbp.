@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -60,22 +60,25 @@ export default function App() {
   const [bootstrapped, setBootstrapped] = useState(false);
   const [library, setLibrary] = useState<LibraryState>(emptyLibrary());
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [persistBlocked, setPersistBlocked] = useState(false);
   const [capabilities] = useState<DeviceCapabilities>(() => detectDeviceCapabilities());
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      try {
-        const loaded = await loadLibrary();
-        if (!alive) return;
-        setLibrary(loaded);
-      } catch (error) {
-        if (!alive) return;
-        setLoadError(error instanceof Error ? error.message : String(error));
+      const loaded = await loadLibrary();
+      if (!alive) return;
+      if (loaded.ok) {
+        setLibrary(loaded.state);
+        setPersistBlocked(false);
+        setLoadError(null);
+      } else {
+        // Never overwrite a stored document we could not parse.
+        setPersistBlocked(true);
+        setLoadError(loaded.error);
         setLibrary(emptyLibrary());
-      } finally {
-        if (alive) setBootstrapped(true);
       }
+      setBootstrapped(true);
     })();
     return () => {
       alive = false;
@@ -83,9 +86,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || persistBlocked) return;
     saveLibrary(library).catch(() => undefined);
-  }, [library, bootstrapped]);
+  }, [library, bootstrapped, persistBlocked]);
 
   if (!bootstrapped) {
     return (
@@ -126,6 +129,7 @@ function AppShell({
   const [selectedId, setSelectedId] = useState<string | undefined>(library.assets[0]?.id);
   const [session, setSession] = useState<CaptureSession>(() => createSession());
   const [job, setJob] = useState<ReconstructionJob | null>(null);
+  const cancelRequested = useRef(false);
 
   const selected = useMemo(
     () => library.assets.find((asset) => asset.id === selectedId) ?? null,
@@ -175,9 +179,14 @@ function AppShell({
   }, [persistAsset]);
 
   const startReconstructionSafe = useCallback(async () => {
-    for await (const step of runLocalPreviewReconstruction(session, (next) => {
-      setJob(next);
-    })) {
+    cancelRequested.current = false;
+    for await (const step of runLocalPreviewReconstruction(
+      session,
+      (next) => {
+        setJob(next);
+      },
+      { isCancelled: () => cancelRequested.current },
+    )) {
       setJob(step.job);
       if (step.job.status === 'cancelled') return;
       if (step.asset) {
@@ -190,7 +199,9 @@ function AppShell({
   const content = (
     <>
       {loadError ? (
-        <Text style={{ color: colors.danger, marginBottom: 8 }}>Library restore warning: {loadError}</Text>
+        <Text style={{ color: colors.danger, marginBottom: 8 }}>
+          Library restore blocked — stored document preserved, writes disabled. {loadError}
+        </Text>
       ) : null}
       {tab === 'library' ? (
         <LibraryScreen
@@ -233,6 +244,7 @@ function AppShell({
           onClearFrames={() => setSession((prev) => ({ ...prev, frames: [], coveragePercent: 0, updatedAt: Date.now() }))}
           onStartReconstruction={startReconstructionSafe}
           onCancelJob={() => {
+            cancelRequested.current = true;
             setJob((prev) => {
               if (!prev || !canCancel(prev.status)) return prev;
               try {

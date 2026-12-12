@@ -37,8 +37,8 @@ async function main() {
   const job = createJob('session-test');
   assert.equal(job.status, 'queued');
   assert.equal(canCancel(job.status), true);
-  const cancelled = cancelJob(job);
-  assert.equal(cancelled.status, 'cancelled');
+  const cancelledJob = cancelJob(job);
+  assert.equal(cancelledJob.status, 'cancelled');
 
   let lastStatus = '';
   let assetCount = 0;
@@ -54,6 +54,21 @@ async function main() {
     failed = step.job.status;
   }
   assert.equal(failed, 'failed');
+
+  let midCancelStatus = '';
+  let assetEmitted = false;
+  let cancelAfterFirst = false;
+  for await (const step of runLocalPreviewReconstruction(
+    sessionWithFrames(5),
+    undefined,
+    { isCancelled: () => cancelAfterFirst },
+  )) {
+    midCancelStatus = step.job.status;
+    if (step.asset) assetEmitted = true;
+    cancelAfterFirst = true;
+  }
+  assert.equal(midCancelStatus, 'cancelled');
+  assert.equal(assetEmitted, false);
 
   console.log('reconstruction.test.ts passed');
 }

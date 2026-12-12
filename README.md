@@ -54,6 +54,6 @@ The previous offline Forza tuning workstation (ATLAS-D.B.P) is preserved under:
 ## EAS
 
 ```bash
-eas build --profile development --platform android
-eas build --profile development --platform ios
+npx eas-cli build --profile development --platform android
+npx eas-cli build --profile development --platform ios
 ```

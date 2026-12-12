@@ -94,7 +94,17 @@ export function scaleMesh(mesh: MeshData, factor: number): MeshData {
   }
   const positions = new Float32Array(mesh.positions);
   for (let i = 0; i < positions.length; i++) positions[i] *= factor;
-  return { ...mesh, positions };
+  if (factor > 0) return { ...mesh, positions };
+
+  const normals = new Float32Array(mesh.normals);
+  for (let i = 0; i < normals.length; i++) normals[i] *= -1;
+  const indices = new Uint32Array(mesh.indices);
+  for (let t = 0; t < indices.length; t += 3) {
+    const tmp = indices[t + 1];
+    indices[t + 1] = indices[t + 2];
+    indices[t + 2] = tmp;
+  }
+  return { ...mesh, positions, normals, indices };
 }
 
 export function cloneMesh(mesh: MeshData): MeshData {

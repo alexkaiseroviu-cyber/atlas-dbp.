@@ -10,6 +10,10 @@ export interface ReconstructionStep {
   asset?: AssetRecord;
 }
 
+export interface ReconstructionControls {
+  isCancelled?: () => boolean;
+}
+
 /**
  * Local preview reconstruction pipeline.
  *
@@ -21,6 +25,7 @@ export interface ReconstructionStep {
 export async function* runLocalPreviewReconstruction(
   session: CaptureSession,
   onTick?: (job: ReconstructionJob) => void,
+  controls?: ReconstructionControls,
 ): AsyncGenerator<ReconstructionStep> {
   let job = createJob(session.id);
   onTick?.(job);
@@ -34,7 +39,19 @@ export async function* runLocalPreviewReconstruction(
   ];
 
   for (const stage of stages) {
+    if (controls?.isCancelled?.()) {
+      job = updateJob(job, { status: 'cancelled', message: 'Cancelled by user', progress: job.progress });
+      onTick?.(job);
+      yield { job };
+      return;
+    }
     await wait(stage.delayMs);
+    if (controls?.isCancelled?.()) {
+      job = updateJob(job, { status: 'cancelled', message: 'Cancelled by user', progress: job.progress });
+      onTick?.(job);
+      yield { job };
+      return;
+    }
     job = updateJob(job, {
       status: stage.status,
       progress: stage.progress,
@@ -42,6 +59,13 @@ export async function* runLocalPreviewReconstruction(
     });
     onTick?.(job);
     yield { job };
+  }
+
+  if (controls?.isCancelled?.()) {
+    job = updateJob(job, { status: 'cancelled', message: 'Cancelled by user', progress: job.progress });
+    onTick?.(job);
+    yield { job };
+    return;
   }
 
   const accepted = session.frames.filter((frame) => frame.quality.accepted);
@@ -71,6 +95,13 @@ export async function* runLocalPreviewReconstruction(
       message: 'Mesh validation failed',
       error: validation.issues.map((issue) => issue.message).join(' '),
     });
+    onTick?.(job);
+    yield { job };
+    return;
+  }
+
+  if (controls?.isCancelled?.()) {
+    job = updateJob(job, { status: 'cancelled', message: 'Cancelled by user', progress: job.progress });
     onTick?.(job);
     yield { job };
     return;

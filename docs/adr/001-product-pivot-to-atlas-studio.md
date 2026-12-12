@@ -19,5 +19,5 @@ The repository previously shipped an offline Forza tuning workstation (ATLAS-D.B
 ## Consequences
 
 - CI validates the Studio app, not the legacy vehicle unit tests.
-- Legacy engine CI runs only when legacy paths change.
+- Legacy engine CI runs when `legacy/workstation/**`, `scripts/test-engine-integration.sh`, or the workflow file change, and also via `workflow_dispatch`.
 - End-to-end “scan → mesh → edit → export” works today with fixture reconstruction quality; commercial SfM/MVS remains a gated follow-up.

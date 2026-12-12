@@ -27,9 +27,7 @@ export function ExportScreen({ asset, onExported }: Props) {
       const artifacts = buildExportArtifacts(asset.mesh, format, preset);
       let total = 0;
       for (const artifact of artifacts) {
-        total += typeof artifact.data === 'string'
-          ? artifact.data.length
-          : artifact.data.byteLength;
+        total += byteLengthOf(artifact.data);
         await shareOrDownload(artifact.fileName, artifact.mimeType, artifact.data);
       }
       setLastBytes(total);
@@ -129,6 +127,12 @@ export function ExportScreen({ asset, onExported }: Props) {
   );
 }
 
+function byteLengthOf(data: ArrayBuffer | string): number {
+  if (typeof data !== 'string') return data.byteLength;
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(data).byteLength;
+  return data.length;
+}
+
 async function shareOrDownload(
   fileName: string,
   mimeType: string,
@@ -147,11 +151,9 @@ async function shareOrDownload(
     return;
   }
 
-  // Native share bridge lands with expo-sharing in a follow-up device build.
-  // For now the export bytes are still produced and recorded in history.
-  if (typeof data === 'string' && data.length < 0) {
-    throw new Error('unreachable');
-  }
+  throw new Error(
+    `Native file share is not wired yet (${fileName}, ${mimeType}, ${byteLengthOf(data)} bytes prepared). Use the browser export path or an EAS build once expo-sharing is enabled.`,
+  );
 }
 
 const styles = StyleSheet.create({

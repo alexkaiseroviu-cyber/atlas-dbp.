@@ -56,7 +56,7 @@ export function detectDeviceCapabilities(now = Date.now()): DeviceCapabilities {
 export function describePathway(pathway: CapturePathway): string {
   switch (pathway) {
     case 'camera_photogrammetry':
-      return 'Camera photogrammetry (overlapping stills)';
+      return 'Camera capture for preview reconstruction (overlapping stills; SfM/MVS not active yet)';
     case 'lidar_depth':
       return 'LiDAR / ARKit depth (hardware required)';
     case 'arcore_depth':

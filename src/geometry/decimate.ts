@@ -4,7 +4,8 @@ import { triangleCount, vertexCount } from './mesh';
 
 /**
  * Vertex-clustering decimation.
- * Produces a lighter mesh suitable for mobile LODs. Not a feature-preserving remesher.
+ * Cell resolution is sized from the target vertex count so surface meshes
+ * (planes/thin shells) do not collapse far below the requested ratio.
  */
 export function decimateMesh(mesh: MeshData, targetRatio: number): MeshData {
   if (!(targetRatio > 0 && targetRatio <= 1)) {
@@ -21,7 +22,9 @@ export function decimateMesh(mesh: MeshData, targetRatio: number): MeshData {
   }
 
   const verts = vertexCount(mesh);
-  const cellCount = Math.max(2, Math.ceil(Math.cbrt(verts * targetRatio)));
+  const targetVerts = Math.max(8, Math.ceil(verts * targetRatio));
+  // Prefer a denser grid than cube-root volume so thin surfaces keep resolution.
+  const cellCount = Math.max(4, Math.ceil(Math.sqrt(targetVerts * 1.35)));
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -45,6 +48,7 @@ export function decimateMesh(mesh: MeshData, targetRatio: number): MeshData {
   };
 
   const clusters = new Map<string, Cluster>();
+  const keyToIndex = new Map<string, number>();
   const vertexToCluster: number[] = new Array(verts);
   const clusterKeys: string[] = [];
 
@@ -56,19 +60,21 @@ export function decimateMesh(mesh: MeshData, targetRatio: number): MeshData {
     const cy = Math.min(cellCount - 1, Math.floor(((py - minY) / sy) * cellCount));
     const cz = Math.min(cellCount - 1, Math.floor(((pz - minZ) / sz) * cellCount));
     const key = `${cx}:${cy}:${cz}`;
-    let cluster = clusters.get(key);
-    if (!cluster) {
-      cluster = { count: 0, x: 0, y: 0, z: 0, u: 0, v: 0 };
-      clusters.set(key, cluster);
+    let clusterIndex = keyToIndex.get(key);
+    if (clusterIndex === undefined) {
+      clusterIndex = clusterKeys.length;
+      keyToIndex.set(key, clusterIndex);
       clusterKeys.push(key);
+      clusters.set(key, { count: 0, x: 0, y: 0, z: 0, u: 0, v: 0 });
     }
+    const cluster = clusters.get(key)!;
     cluster.count += 1;
     cluster.x += px;
     cluster.y += py;
     cluster.z += pz;
     cluster.u += mesh.uvs[vi * 2] ?? 0;
     cluster.v += mesh.uvs[vi * 2 + 1] ?? 0;
-    vertexToCluster[vi] = clusterKeys.indexOf(key);
+    vertexToCluster[vi] = clusterIndex;
   }
 
   const positions = new Float32Array(clusterKeys.length * 3);

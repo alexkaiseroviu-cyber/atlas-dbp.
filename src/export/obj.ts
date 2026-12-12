@@ -64,5 +64,5 @@ function fmt(value: number): string {
 }
 
 function sanitize(value: string): string {
-  return value.replace(/[^\w.-]+/g, '_') || 'Material';
+  return value.trim().replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'atlas-asset';
 }

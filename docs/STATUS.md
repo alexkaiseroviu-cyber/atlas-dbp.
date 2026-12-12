@@ -5,7 +5,7 @@ Updated with the Phase 1–4 foundation milestone.
 ## Verified (automated)
 
 - Mesh create / validate / normals / flip / center / scale / decimate
-- Capture quality assessment + coverage guidance
+- Capture quality assessment helpers + coverage guidance (live camera photometric scores are provisional / resolution-based until pixel analysis lands)
 - Reconstruction job state machine + local preview pipeline completion/failure paths
 - GLB / OBJ / STL / PLY exporters + destination preset packaging
 - TypeScript compile + Expo config + web/android/ios JS export (CI)

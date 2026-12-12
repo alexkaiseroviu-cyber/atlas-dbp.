@@ -88,6 +88,8 @@ export function Chip({
   const { colors } = useTheme();
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
       onPress={onPress}
       style={[
         styles.chip,
@@ -97,7 +99,7 @@ export function Chip({
         },
       ]}
     >
-      <Text style={{ color: active ? colors.accent : colors.textMuted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: active ? colors.text : colors.textMuted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
 }
@@ -106,7 +108,7 @@ export function Metric({ label, value }: { label: string; value: string }) {
   const { colors } = useTheme();
   return (
     <View style={styles.metric}>
-      <Text style={[styles.metricLabel, { color: colors.textDim }]}>{label}</Text>
+      <Text style={[styles.metricLabel, { color: colors.textMuted }]}>{label}</Text>
       <Text style={[styles.metricValue, { color: colors.text }]}>{value}</Text>
     </View>
   );

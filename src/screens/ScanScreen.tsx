@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type {
   CaptureFrame,
@@ -37,6 +37,7 @@ export function ScanScreen({
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
   const guidance = useMemo(
     () => nextCaptureGuidance(session.frames.length, session.coveragePercent),
     [session.frames.length, session.coveragePercent],
@@ -49,20 +50,18 @@ export function ScanScreen({
       return;
     }
     setBusy(true);
+    setCaptureError(null);
     try {
       const photo = await cameraRef.current?.takePictureAsync({
         quality: 0.8,
         skipProcessing: false,
       });
       if (!photo?.uri) throw new Error('Camera returned no image.');
-      const previous = session.frames[session.frames.length - 1];
-      const overlap = previous ? 0.55 + Math.random() * 0.2 : 0.7;
+      // Photometric metrics are not derived from pixels yet — resolution-only provisional gate.
       const quality = assessFrameQuality({
         width: photo.width || 1280,
         height: photo.height || 720,
-        sharpness: 0.55 + Math.random() * 0.35,
-        meanLuminance: 0.35 + Math.random() * 0.3,
-        overlapWithPrevious: overlap,
+        metricsFromPixels: false,
       });
       onAddFrame({
         id: `frame-${Date.now().toString(36)}`,
@@ -71,29 +70,10 @@ export function ScanScreen({
         height: photo.height || 720,
         createdAt: Date.now(),
         quality,
-        state: Platform.OS === 'web' ? 'implemented' : 'implemented',
+        state: 'implemented',
       });
     } catch (error) {
-      const quality = assessFrameQuality({
-        width: 1280,
-        height: 720,
-        sharpness: 0.2,
-        meanLuminance: 0.5,
-        overlapWithPrevious: 0.4,
-      });
-      onAddFrame({
-        id: `frame-fail-${Date.now().toString(36)}`,
-        uri: 'fixture://capture-failed',
-        width: 1280,
-        height: 720,
-        createdAt: Date.now(),
-        quality: {
-          ...quality,
-          accepted: false,
-          issues: [...quality.issues, error instanceof Error ? error.message : 'Capture failed'],
-        },
-        state: 'development_fixture',
-      });
+      setCaptureError(error instanceof Error ? error.message : 'Capture failed');
     } finally {
       setBusy(false);
     }
@@ -106,6 +86,7 @@ export function ScanScreen({
       sharpness: accepted ? 0.78 : 0.15,
       meanLuminance: accepted ? 0.5 : 0.05,
       overlapWithPrevious: accepted ? 0.62 : 0.2,
+      metricsFromPixels: true,
     });
     onAddFrame({
       id: `fixture-${Date.now().toString(36)}`,
@@ -160,6 +141,10 @@ export function ScanScreen({
           <View style={[styles.coverageFill, { width: `${session.coveragePercent}%`, backgroundColor: colors.accent }]} />
         </View>
       </View>
+
+      {captureError ? (
+        <Banner tone="danger" title="Capture failed" body={captureError} />
+      ) : null}
 
       <View style={styles.row}>
         <Button label={busy ? 'Capturing…' : 'Capture frame'} onPress={captureReal} disabled={busy || !cameraReady} />

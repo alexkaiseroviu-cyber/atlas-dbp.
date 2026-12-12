@@ -15,6 +15,10 @@ export interface LibraryState {
   preferences: UserPreferences;
 }
 
+export type LibraryLoadResult =
+  | { ok: true; state: LibraryState }
+  | { ok: false; error: string; preserveStoredDocument: true };
+
 export function emptyLibrary(): LibraryState {
   return {
     assets: [],
@@ -23,21 +27,32 @@ export function emptyLibrary(): LibraryState {
   };
 }
 
-export async function loadLibrary(): Promise<LibraryState> {
+export async function loadLibrary(): Promise<LibraryLoadResult> {
   const raw = await AsyncStorage.getItem(LIBRARY_KEY);
-  if (!raw) return emptyLibrary();
+  if (!raw) return { ok: true, state: emptyLibrary() };
   try {
     const parsed = JSON.parse(raw) as LibraryDocument;
     if (parsed.schema !== 'atlas-studio.library' || parsed.schemaVersion !== 1) {
-      throw new Error('Unsupported library schema');
+      return {
+        ok: false,
+        error: `Unsupported library schema (${String(parsed.schema)} v${String(parsed.schemaVersion)})`,
+        preserveStoredDocument: true,
+      };
     }
     return {
-      assets: (parsed.assets || []).map(deserializeAsset),
-      collections: Array.isArray(parsed.collections) ? parsed.collections : [],
-      preferences: { ...DEFAULT_PREFERENCES, ...(parsed.preferences || {}) },
+      ok: true,
+      state: {
+        assets: (parsed.assets || []).map(deserializeAsset),
+        collections: Array.isArray(parsed.collections) ? parsed.collections : [],
+        preferences: { ...DEFAULT_PREFERENCES, ...(parsed.preferences || {}) },
+      },
     };
   } catch (error) {
-    throw new Error(`Library restore failed: ${error instanceof Error ? error.message : String(error)}`);
+    return {
+      ok: false,
+      error: `Library restore failed: ${error instanceof Error ? error.message : String(error)}`,
+      preserveStoredDocument: true,
+    };
   }
 }
 

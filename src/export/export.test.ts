@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createIcosphereMesh } from '../geometry/primitives';
-import { exportGlb } from './glb';
+import { exportGlb, exportGltfJson } from './glb';
 import { exportObj, exportMtl } from './obj';
 import { exportStlBinary } from './stl';
 import { exportPly } from './ply';
@@ -12,6 +12,10 @@ const glb = exportGlb(mesh);
 assert.ok(glb.byteLength > 100);
 const glbBytes = new Uint8Array(glb);
 assert.equal(String.fromCharCode(glbBytes[0], glbBytes[1], glbBytes[2], glbBytes[3]), 'glTF');
+
+const gltf = JSON.parse(exportGltfJson(mesh));
+assert.equal(gltf.asset.version, '2.0');
+assert.ok(typeof gltf.buffers[0].uri === 'string' && gltf.buffers[0].uri.startsWith('data:'));
 
 const obj = exportObj(mesh);
 assert.match(obj, /^# ATLAS Studio OBJ export/m);
