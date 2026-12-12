@@ -959,7 +959,7 @@ SimState simulate_double_track(double mass, double iz, double wheelbase, double 
       fz[3] += shift_r;
     }
     double fx_sum = 0.0, fy_sum = 0.0, mz = 0.0;
-    double fx_w[4], fy_w[4];
+    double fx_w[4];
     bool stop = false;
     for (int i = 0; i < 4; ++i) {
       const double vx_w = vx - yaw_rate * y[i];
@@ -999,7 +999,6 @@ SimState simulate_double_track(double mass, double iz, double wheelbase, double 
         break;
       }
       fx_w[i] = fx;
-      fy_w[i] = fy;
       fx_sum += fx;
       fy_sum += fy;
       mz += x[i] * fy - y[i] * fx;
