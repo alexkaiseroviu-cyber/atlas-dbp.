@@ -1,0 +1,37 @@
+# ATLAS-D.B.P workspace file
+
+Format id: `atlas-dbp.workspace`  
+Schema version: `3`  
+On-device key: `atlas.preview.v2`  
+Legacy key, read and left in place: `atlas.mockup.v1`
+
+The file is JSON. Import validates the shape and asks before replacing the on-device workspace. There is no network transfer.
+
+## Top level
+
+| Field | Required | Meaning |
+|---|---|---|
+| `format` | on export | `atlas-dbp.workspace` |
+| `version` | yes | `3` |
+| `vehicles` | yes | array of vehicle profiles |
+| `tunes` | yes | array of setup records |
+| `sessions` | no | array of user-entered lap notes; absent means none |
+| `preferences` | no | units, precision, default game, motion |
+| `selectedVehicleId` | no | active vehicle id, or null |
+| `recovery` | no | export writes `[]` |
+
+## Vehicle
+
+Identity (`make`, `model`) is required by the editor. Other specifications may be blank. `physicalInputSource` is `user-entered` when the profile was typed in ATLAS. `physicalInputUnits` is `Metric` or `Imperial` and is the unit system of the stored physical numbers. `game` is one of Forza Horizon 5, Forza Horizon 6, or Forza Motorsport (2023). `builds` is an array of `{ id, name, upgrades, updatedAt }`. `upgrades` maps a category name to a list of part notes. Categories are a local checklist, not an official catalog. Older exports used `ENGINE & POWER`, `PLATFORM & HANDLING`, `DRIVETRAIN`, `TIRES & RIMS`, and `AERO & APPEARANCE`; import maps those into Engine, Drivetrain, Tires, Platform and handling, Suspension, Brakes, and Aero and appearance without dropping custom notes.
+
+## Setup (`tunes[]`)
+
+`id`, `vehicleId`, and `values` are required. `values` maps a tuning category to an array of numbers or nulls typed by the user. `evidence` is `user_entered` unless a future verified engine save sets `engine_verified`. `engineValues`, when present, is a separate map returned by the native engine and is not mixed into `values`. `revisions` is an array of `{ id, savedAt, name, notes, values, reason }` with `reason` of `created`, `edited`, or `restored`. Restoring a revision appends the current snapshot and does not delete history.
+
+## Session (`sessions[]`)
+
+Every session has `source: "user_entered"`. `laps` are `{ id, timeText }`. These are notes the user typed. They are not telemetry and they are not parser output. A session with any other `source` is rejected on import.
+
+## What this file is not
+
+It does not contain a vehicle catalog, official slider ranges, simulated telemetry, or a claim that a part was installed in a game.

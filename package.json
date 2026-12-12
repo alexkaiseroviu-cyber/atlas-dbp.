@@ -12,7 +12,10 @@
     "export:ios": "expo export --platform ios",
     "test:engine": "bash scripts/test-engine-integration.sh",
     "test:autolinking": "node scripts/check-expo-autolinking.mjs",
-    "test:units": "node --experimental-strip-types src/units.test.ts"
+    "test:units": "node --experimental-strip-types src/units.test.ts",
+    "test:domain": "node --experimental-strip-types --experimental-transform-types src/domain.test.ts",
+    "test:workspace": "node --experimental-strip-types --experimental-transform-types src/workspace.test.ts",
+    "test": "npm run test:units && npm run test:domain && npm run test:workspace"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

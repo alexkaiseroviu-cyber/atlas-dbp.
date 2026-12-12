@@ -26,7 +26,7 @@ export type EngineSolution = {
 };
 type NativeEngineModule = {
   getCapabilities(game: EngineGameId): Promise<EngineCapabilities> | EngineCapabilities;
-  composeGripStreet(game: EngineGameId, input: Record<string, number>): Promise<EngineSolution> | EngineSolution;
+  composeGripStreet(game: EngineGameId, input: Record<string, number>, requireVerifiedRanges: boolean): Promise<EngineSolution> | EngineSolution;
 };
 
 let nativeModule: NativeEngineModule | null | undefined;
@@ -45,9 +45,9 @@ export async function getEngineCapabilities(game: EngineGameId): Promise<EngineC
   catch (error) { return { available: false, error: error instanceof Error ? error.message : 'Native engine call failed.' }; }
 }
 
-export async function composeGripStreet(game: EngineGameId, input: Record<string, number>): Promise<EngineSolution> {
+export async function composeGripStreet(game: EngineGameId, input: Record<string, number>, requireVerifiedRanges = true): Promise<EngineSolution> {
   const module = native();
   if (!module) return { success: false, error: 'Native engine module is unavailable. Use an ATLAS development build, not Expo Go.' };
-  try { return await module.composeGripStreet(game, input); }
+  try { return await module.composeGripStreet(game, input, requireVerifiedRanges); }
   catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Native engine call failed.' }; }
 }

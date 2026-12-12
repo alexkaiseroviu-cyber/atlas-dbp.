@@ -27,6 +27,8 @@ jobs:
         run: npm run typecheck
       - name: Physical unit boundary tests
         run: npm run test:units
+      - name: Domain, persistence, workspace, and interface regression tests
+        run: npm run test:domain && npm run test:workspace
       - name: Expo configuration validation
         run: npx expo config --type public
       - name: Android bundle export

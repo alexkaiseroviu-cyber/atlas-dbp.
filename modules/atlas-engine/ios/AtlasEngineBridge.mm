@@ -53,7 +53,8 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
 }
 
 + (NSDictionary<NSString *, id> *)composeGripStreetForGame:(NSInteger)game
-                                                    input:(NSDictionary<NSString *, NSNumber *> *)input {
+                                                    input:(NSDictionary<NSString *, NSNumber *> *)input
+                                    requireVerifiedRanges:(BOOL)requireVerifiedRanges {
   if (atlas_engine_abi_version() < ATLAS_ENGINE_ABI_VERSION) {
     return @{ @"success": @NO, @"error": @"Engine ABI v2 is required." };
   }
@@ -81,7 +82,8 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
   atlas_phase2_tune tune = {};
   char notes[4096] = {0};
   char error[512] = {0};
-  const int success = atlas_compose_grip_street((int)game, 0, &vehicle, &tune,
+  const unsigned int flags = requireVerifiedRanges ? (unsigned int)ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES : 0u;
+  const int success = atlas_compose_grip_street((int)game, flags, &vehicle, &tune,
                                                 notes, sizeof(notes), error, sizeof(error));
   if (!success) return @{ @"success": @NO, @"error": AtlasCString(error) };
   return @{

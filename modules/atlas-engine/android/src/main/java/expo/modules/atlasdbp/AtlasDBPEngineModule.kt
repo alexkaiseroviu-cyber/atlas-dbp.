@@ -15,10 +15,11 @@ class AtlasDBPEngineModule : Module() {
       catch (error: Throwable) { mapOf("available" to false, "error" to "Native engine unavailable: ${error.message ?: "library load or JNI failure"}") }
     }
 
-    AsyncFunction("composeGripStreet") { game: Int, input: Map<String, Double> ->
+    AsyncFunction("composeGripStreet") { game: Int, input: Map<String, Double>, requireVerifiedRanges: Boolean ->
       val keys = listOf("mass_kg", "front_weight_fraction", "wheelbase_m", "track_m", "tire_diameter_m", "drivetrain", "adjustable_aero", "power_kw", "torque_nm")
       val values = keys.map { key -> input[key] ?: Double.NaN }.toDoubleArray()
-      try { parseObject(AtlasEngineNative.nativeComposeGripStreet(game, values)) }
+      val flags = if (requireVerifiedRanges) 1 else 0
+      try { parseObject(AtlasEngineNative.nativeComposeGripStreet(game, values, flags)) }
       catch (error: Throwable) { mapOf("success" to false, "error" to "Native engine call failed: ${error.message ?: "library load or JNI failure"}") }
     }
   }

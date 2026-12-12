@@ -31,4 +31,4 @@ The adapter is a narrow boundary and must not reimplement engine logic. Until th
 - Dark, light, and system appearance.
 
 ## Current scope
-This foundation supplies native entry points, six-destination navigation, and initial visual tokens. It is not a completed garage, tuning system, comparison engine, lap analyzer, or persistence layer.
+The shipping client is the Expo application: six persistent destinations, a vehicle-build workspace, local versioned storage, and the C ABI v2 native module. The SwiftUI and Compose trees under `legacy-native/` remain reference implementations. Catalog lookup and lap-telemetry parsing are not available; the interface says so instead of substituting sample data.

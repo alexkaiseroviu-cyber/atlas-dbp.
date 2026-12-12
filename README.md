@@ -4,25 +4,19 @@
 
 ATLAS-D.B.P is being developed as an offline-first Expo / React Native application for iOS and Android. Supported games: Forza Horizon 5, Forza Horizon 6, and Forza Motorsport (2023).
 
-## Interactive Expo application
+## Application
 
-The app provides local vehicle profiles, build organization, tune-profile storage, comparisons, settings, and reserved lap-analysis navigation. It starts with an empty garage: no sample vehicle, specifications, PI, build, or tuning values are inserted. Vehicle physical inputs are explicitly user-entered. Upgrade compatibility, discipline applicability, and Forza slider ranges remain unverified; prototype selectors are not treated as evidence and cannot authorize tuning requests. Physical unit conversion uses the single `src/units.ts` boundary; game slider units are not converted.
+Offline workstation for Forza Horizon 5, Forza Horizon 6, and Forza Motorsport (2023). Persistent areas: Garage, Tune, Compare, Setups, Lap Analysis, and Settings. Vehicle Build is opened from Garage and Tune. The garage starts empty. Specifications, parts, and tuning numbers are user-entered. There is no bundled vehicle catalog and no official slider-range table.
 
-Application records use versioned AsyncStorage (`version: 3`). Restore reads the existing `atlas.preview.v2` and `atlas.mockup.v1` keys; migration leaves the source key intact. Corrupt or structurally partial data is reported, not silently replaced, and automatic writes are held back to preserve the source until the user explicitly clears local data. There is no networking, account, telemetry, or remote service.
+Physical unit conversion is only in `src/units.ts`. Workspace files use `atlas-dbp.workspace` schema 3 (`docs/WORKSPACE-FORMAT.md`), stored at `atlas.preview.v2`. Legacy `atlas.mockup.v1` is read and left in place. Corrupt data is reported and is not replaced with sample records.
 
-## Prototype label and engine integration status
-
-This remains the existing interactive Expo application. A local Expo module contains iOS Swift/Objective-C++ and Android Kotlin/JNI bridges to the imported C++17 engine's C ABI v2, plus a TypeScript API. The module is not available in Expo Go; a custom development build is required. Source integration is not proof of a successful native build or runtime call: check the dedicated CI jobs before relying on those platforms.
-
-User-entered physical profiles are not sufficient by themselves to authorize solver use. Central validation requires complete compatible data, and production requests are blocked unless engine catalog evidence and tuning ranges are verified and the selected discipline is evidence-backed. The current game-specific disciplines and upgrade controls are unverified prototype labels, so requests remain blocked. The native wrapper retains its existing interface and error semantics. No engine output is presented as a production solution while fixture status is reported. The C ABI does not expose Lap Analytics. Engine audit notes identify unresolved spring/damper units, solver saturation, and brake assumptions. These are engineering limitations, not solved by the bridge.
-
-The nine tuning categories are display-only pending verified slider units and ranges. Compare remains descriptive only; telemetry import, session recording, and lap analytics are not implemented. Do not recreate engine calculations in JavaScript.
+The local Expo module bridges Swift/Objective-C++ and Kotlin/JNI to the C++17 engine C ABI v2. Verified-range composition passes `ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES` and is refused while ranges remain unconfirmed fixtures. A separate fixture call can show the engine's own output with that evidence label; those numbers are not written into user-entered fields. Expo Go does not load the module. Lap telemetry parsing is not in this repository; Lap Analysis does not draw stand-in traces. Gearing and aero solvers exist in the library but use unsupported calibration constants, so the workstation does not present their output.
 
 ## Run locally
 
-`npm ci` then `npx expo start`. Run `npm run typecheck`, `npm run test:units`, `node --experimental-strip-types --experimental-transform-types src/domain.test.ts`, `npm run test:autolinking`, and `bash scripts/test-engine-integration.sh` on a host with CMake/C++ tooling for the engine and app C ABI contract tests.
+`npm ci` then `npx expo start`. On an iPhone, open the project in Expo Go only for the JavaScript interface. The engine module requires a development build (`eas build --profile development --platform ios`), which needs an Apple team this environment cannot provide.
 
-Expo Go can preview JavaScript-only prototype screens with a compatible Expo Go SDK, but cannot load this custom engine module. An ATLAS development build with the native module is required for solver interaction.
+`npm test` runs the unit, domain, persistence, workspace, and interface regression checks. `npm run test:autolinking` checks native module discovery. `npm run test:engine` compiles and runs the C++17 engine and the app C ABI contract when CMake is installed. `npm run export:ios` and `npm run export:android` validate JavaScript bundles; they do not compile or install a native app.
 
 ## EAS build profiles
 
@@ -32,7 +26,7 @@ Expo Go can preview JavaScript-only prototype screens with a compatible Expo Go 
 
 ## Offline architecture
 
-No accounts, networking, telemetry, cloud sync, or remote runtime services are configured. Preview records are stored on-device.
+No accounts, networking, telemetry collection, cloud sync, or remote runtime services are configured. Workspace records stay on the device.
 
 ## Preserved native foundations
 

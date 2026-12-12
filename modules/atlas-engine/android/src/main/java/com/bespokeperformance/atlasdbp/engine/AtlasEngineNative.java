@@ -8,5 +8,5 @@ public final class AtlasEngineNative {
   private AtlasEngineNative() {}
 
   public static native String nativeCapabilities(int game);
-  public static native String nativeComposeGripStreet(int game, double[] input);
+  public static native String nativeComposeGripStreet(int game, double[] input, int flags);
 }

@@ -78,7 +78,7 @@ jstring JNICALL capabilities(JNIEnv* env, jclass, jint game) {
   } catch (const std::exception& e) { return failure(env, e.what()); }
   catch (...) { return failure(env, "Unexpected native engine bridge failure."); }
 }
-jstring JNICALL compose(JNIEnv* env, jclass, jint game, jdoubleArray values) {
+jstring JNICALL compose(JNIEnv* env, jclass, jint game, jdoubleArray values, jint flags) {
   try {
     if (atlas_engine_abi_version() < ATLAS_ENGINE_ABI_VERSION) return failure(env, "Engine ABI v2 is required.");
     if (!values || env->GetArrayLength(values) != 9) return failure(env, "Expected exactly nine physical vehicle inputs.");
@@ -91,7 +91,8 @@ jstring JNICALL compose(JNIEnv* env, jclass, jint game, jdoubleArray values) {
     input.adjustable_aero = static_cast<int>(v[6]); input.power_kw = v[7]; input.torque_nm = v[8];
     atlas_phase2_tune tune{};
     char notes[4096] = {}; char error[512] = {};
-    const int ok = atlas_compose_grip_street(game, 0, &input, &tune, notes, sizeof(notes), error, sizeof(error));
+    const unsigned int composeFlags = flags == 1 ? static_cast<unsigned int>(ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES) : 0u;
+    const int ok = atlas_compose_grip_street(game, composeFlags, &input, &tune, notes, sizeof(notes), error, sizeof(error));
     if (!ok) return jstr(env, std::string("{\"success\":false,\"error\":") + quote(error) + "}");
     std::ostringstream out;
     out << "{\"success\":true,\"engineVersion\":" << quote(atlas_engine_version())
@@ -107,7 +108,7 @@ jstring JNICALL compose(JNIEnv* env, jclass, jint game, jdoubleArray values) {
 }
 const JNINativeMethod methods[] = {
   {const_cast<char*>("nativeCapabilities"), const_cast<char*>("(I)Ljava/lang/String;"), reinterpret_cast<void*>(capabilities)},
-  {const_cast<char*>("nativeComposeGripStreet"), const_cast<char*>("(I[D)Ljava/lang/String;"), reinterpret_cast<void*>(compose)}
+  {const_cast<char*>("nativeComposeGripStreet"), const_cast<char*>("(I[DI)Ljava/lang/String;"), reinterpret_cast<void*>(compose)}
 };
 } // namespace
 
