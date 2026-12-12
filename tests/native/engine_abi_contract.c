@@ -6,8 +6,10 @@
 #define CHECK(condition, message) do { if (!(condition)) { fprintf(stderr, "FAIL: %s\n", message); return 1; } } while (0)
 
 int main(void) {
-  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v2 required");
-  CHECK(strcmp(atlas_engine_version(), "0.7.0-adapters-abi2") == 0, "unexpected engine version");
+  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v3 required");
+  CHECK(strcmp(atlas_engine_version(), "0.8.0-tuning-intelligence-abi3") == 0, "unexpected engine version");
+  CHECK(atlas_discipline_count() == ATLAS_DISCIPLINE_COUNT, "discipline count");
+  CHECK(strcmp(atlas_feature_name(ATLAS_FEATURE_TUNING_INTELLIGENCE), "tuning_intelligence") == 0, "tuning intelligence feature");
   CHECK(atlas_game_count() == ATLAS_GAME_COUNT, "documented game count");
   CHECK(atlas_engine_catalog_count() == 0, "current embedded production catalog must remain empty");
   CHECK(strcmp(atlas_phase2_range_evidence_status(), "unconfirmed_fixture_only") == 0,

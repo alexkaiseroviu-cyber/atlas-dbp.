@@ -5,8 +5,8 @@
  * succeeds under the verified-range gate. Nothing here invents ranges.
  */
 export const APP_VERSION = '0.1.0';
-export const ENGINE_SOURCE_VERSION = '0.7.0-adapters-abi2';
-export const ENGINE_ABI_VERSION = 2;
+export const ENGINE_SOURCE_VERSION = '0.8.0-tuning-intelligence-abi3';
+export const ENGINE_ABI_VERSION = 3;
 export const WORKSPACE_FORMAT = 'atlas-dbp.workspace';
 export const WORKSPACE_SCHEMA_VERSION = 3;
 export const PRIMARY_DESTINATIONS = ['Garage', 'Tune', 'Compare', 'Setups', 'Laps', 'Settings'] as const;
@@ -25,6 +25,47 @@ export type SetupRevision = {
   values: TuneValues;
   reason: 'created' | 'edited' | 'restored';
 };
+
+/** Top-level setup evidence. Typed fields stay user_entered; verified compose uses engine_verified;
+ * physical intelligence snapshots use physical_analysis so engine output is not mislabeled. */
+export type SetupEvidence = 'user_entered' | 'engine_verified' | 'physical_analysis';
+
+export type StoredIntelligenceSnapshot = {
+  schemaVersion: 1;
+  game: string;
+  vehicleId: string;
+  buildId: string;
+  disciplineLabel: string;
+  engineDisciplineId: number;
+  engineVersion: string;
+  abiVersion: number;
+  calculatedAt: number;
+  status: string;
+  classification: string;
+  classificationReason?: string;
+  rangesVerified: boolean;
+  physicalAnalysisComplete: boolean;
+  summary: string;
+  warnings: string[];
+  assumptions: Record<string, string | number | boolean | null>;
+  parameters: Array<{
+    id: string;
+    parameterId: number;
+    current: number | null;
+    proposed: number | null;
+    unit: string;
+    evidence: string;
+    confidence: string;
+    availability: string;
+    explanation: string;
+    expectedEffect: string;
+    warning: string;
+    tradeOffs?: string;
+    missingEvidence?: string;
+    assumptions?: string;
+  }>;
+};
+
 export type StoredTune = {
   id: string;
   vehicleId: string;
@@ -36,8 +77,10 @@ export type StoredTune = {
   values: TuneValues;
   updatedAt: number;
   notes?: string;
-  evidence?: 'user_entered' | 'engine_verified';
+  evidence?: SetupEvidence;
   engineValues?: Record<string, number> | null;
+  /** Versioned Phase 5 intelligence provenance. Optional for backward compatibility. */
+  intelligenceSnapshot?: StoredIntelligenceSnapshot | null;
   revisions?: SetupRevision[];
 };
 
@@ -109,13 +152,129 @@ function revisionFrom(tune: StoredTune, id: string, savedAt: number, reason: Set
 
 export function commitSetup(existing: StoredTune | null, draft: Omit<StoredTune, 'id' | 'updatedAt' | 'revisions'>, now: number, id: string): StoredTune {
   if (!existing) {
-    const created: StoredTune = { ...draft, id, updatedAt: now, revisions: [], values: cloneTuneValues(draft.values), evidence: draft.evidence || 'user_entered' };
+    const created: StoredTune = {
+      ...draft,
+      id,
+      updatedAt: now,
+      revisions: [],
+      values: cloneTuneValues(draft.values),
+      evidence: draft.evidence || 'user_entered',
+      intelligenceSnapshot: draft.intelligenceSnapshot ?? null,
+      engineValues: draft.engineValues ?? null,
+    };
     created.revisions = [revisionFrom(created, `${id}-r0`, now, 'created')];
     return created;
   }
   const prior = revisionFrom(existing, `${id}-prev`, existing.updatedAt, 'edited');
   const revisions = [...(existing.revisions || []), prior].slice(-24);
-  return { ...existing, ...draft, id: existing.id, updatedAt: now, revisions, values: cloneTuneValues(draft.values) };
+  return {
+    ...existing,
+    ...draft,
+    id: existing.id,
+    updatedAt: now,
+    revisions,
+    values: cloneTuneValues(draft.values),
+    intelligenceSnapshot: draft.intelligenceSnapshot !== undefined ? draft.intelligenceSnapshot : existing.intelligenceSnapshot ?? null,
+    engineValues: draft.engineValues !== undefined ? draft.engineValues : existing.engineValues ?? null,
+  };
+}
+
+/** Normalize legacy setups: preserve typed evidence; keep optional intelligenceSnapshot intact. */
+export function migrateStoredTune(raw: unknown): StoredTune | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.id !== 'string' || typeof item.vehicleId !== 'string' || typeof item.discipline !== 'string') return null;
+  if (!isTuneValues(item.values)) return null;
+  const evidence: SetupEvidence =
+    item.evidence === 'engine_verified' ? 'engine_verified'
+      : item.evidence === 'physical_analysis' ? 'physical_analysis'
+        : 'user_entered';
+  const snapshot = normalizeIntelligenceSnapshot(item.intelligenceSnapshot);
+  const engineValues = normalizeEngineValues(item.engineValues);
+  return {
+    id: item.id,
+    vehicleId: item.vehicleId,
+    buildId: typeof item.buildId === 'string' ? item.buildId : '',
+    buildSignature: typeof item.buildSignature === 'string' ? item.buildSignature : '',
+    name: typeof item.name === 'string' ? item.name : 'Setup',
+    game: typeof item.game === 'string' ? item.game : '',
+    discipline: item.discipline,
+    values: cloneTuneValues(item.values as TuneValues),
+    updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+    notes: typeof item.notes === 'string' ? item.notes : '',
+    evidence,
+    engineValues,
+    intelligenceSnapshot: snapshot,
+    revisions: Array.isArray(item.revisions) ? item.revisions.filter(isRevision) as SetupRevision[] : [],
+  };
+}
+
+function normalizeEngineValues(value: unknown): Record<string, number> | null {
+  if (value == null) return null;
+  if (!isRecord(value)) return null;
+  const next: Record<string, number> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'number' && Number.isFinite(entry)) next[key] = entry;
+  }
+  return next;
+}
+
+export function normalizeIntelligenceSnapshot(value: unknown): StoredIntelligenceSnapshot | null {
+  if (value == null) return null;
+  if (!isRecord(value)) return null;
+  if (value.schemaVersion !== 1) return null;
+  if (typeof value.game !== 'string' || typeof value.vehicleId !== 'string' || typeof value.buildId !== 'string') return null;
+  if (typeof value.disciplineLabel !== 'string' || typeof value.engineDisciplineId !== 'number') return null;
+  if (typeof value.engineVersion !== 'string' || typeof value.abiVersion !== 'number') return null;
+  if (typeof value.calculatedAt !== 'number' || !Number.isFinite(value.calculatedAt)) return null;
+  if (typeof value.status !== 'string' || typeof value.classification !== 'string') return null;
+  if (!Array.isArray(value.parameters) || !Array.isArray(value.warnings)) return null;
+  if (!isRecord(value.assumptions)) return null;
+  const parameters = [];
+  for (const entry of value.parameters) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.parameterId !== 'number') return null;
+    if (typeof entry.evidence !== 'string' || typeof entry.confidence !== 'string' || typeof entry.availability !== 'string') return null;
+    const current = entry.current === null || (typeof entry.current === 'number' && Number.isFinite(entry.current)) ? entry.current as number | null : null;
+    const proposed = entry.proposed === null || (typeof entry.proposed === 'number' && Number.isFinite(entry.proposed)) ? entry.proposed as number | null : null;
+    if (entry.current !== null && entry.current !== undefined && current === null) return null;
+    if (entry.proposed !== null && entry.proposed !== undefined && proposed === null) return null;
+    parameters.push({
+      id: entry.id,
+      parameterId: entry.parameterId,
+      current,
+      proposed,
+      unit: typeof entry.unit === 'string' ? entry.unit : '',
+      evidence: entry.evidence,
+      confidence: entry.confidence,
+      availability: entry.availability,
+      explanation: typeof entry.explanation === 'string' ? entry.explanation : '',
+      expectedEffect: typeof entry.expectedEffect === 'string' ? entry.expectedEffect : '',
+      warning: typeof entry.warning === 'string' ? entry.warning : '',
+      tradeOffs: typeof entry.tradeOffs === 'string' ? entry.tradeOffs : '',
+      missingEvidence: typeof entry.missingEvidence === 'string' ? entry.missingEvidence : '',
+      assumptions: typeof entry.assumptions === 'string' ? entry.assumptions : '',
+    });
+  }
+  return {
+    schemaVersion: 1,
+    game: value.game,
+    vehicleId: value.vehicleId,
+    buildId: value.buildId,
+    disciplineLabel: value.disciplineLabel,
+    engineDisciplineId: value.engineDisciplineId,
+    engineVersion: value.engineVersion,
+    abiVersion: value.abiVersion,
+    calculatedAt: value.calculatedAt,
+    status: value.status,
+    classification: value.classification,
+    classificationReason: typeof value.classificationReason === 'string' ? value.classificationReason : undefined,
+    rangesVerified: Boolean(value.rangesVerified),
+    physicalAnalysisComplete: Boolean(value.physicalAnalysisComplete),
+    summary: typeof value.summary === 'string' ? value.summary : '',
+    warnings: value.warnings.filter(item => typeof item === 'string') as string[],
+    assumptions: value.assumptions as Record<string, string | number | boolean | null>,
+    parameters,
+  };
 }
 
 export function restoreSetupRevision(tune: StoredTune, revisionId: string, now: number, id: string): StoredTune | null {
@@ -277,7 +436,17 @@ export function parseWorkspaceDocument(parsed: unknown): { ok: true; document: W
   if (parsed.preferences !== undefined && !isRecord(parsed.preferences)) return { ok: false, error: 'Preferences must be an object when present.' };
   if (parsed.sessions !== undefined && !Array.isArray(parsed.sessions)) return { ok: false, error: 'Sessions, when present, must be an array of user-entered records.' };
   if (!parsed.vehicles.every(item => isRecord(item) && !blankId(item.id))) return { ok: false, error: 'A vehicle record is missing its id.' };
-  if (!parsed.tunes.every(item => isRecord(item) && !blankId(item.id) && !blankId(item.vehicleId) && isTuneValues(item.values) && (item.revisions === undefined || (Array.isArray(item.revisions) && item.revisions.every(isRevision))))) return { ok: false, error: 'A setup record is missing its id or vehicle, its values are not arrays of finite numbers or null, or a revision is malformed.' };
+  if (!parsed.tunes.every(item => {
+    if (!isRecord(item) || blankId(item.id) || blankId(item.vehicleId) || !isTuneValues(item.values)) return false;
+    if (item.revisions !== undefined && !(Array.isArray(item.revisions) && item.revisions.every(isRevision))) return false;
+    if (item.evidence !== undefined
+      && item.evidence !== 'user_entered'
+      && item.evidence !== 'engine_verified'
+      && item.evidence !== 'physical_analysis') return false;
+    if (item.engineValues !== undefined && item.engineValues !== null && normalizeEngineValues(item.engineValues) === null) return false;
+    if (item.intelligenceSnapshot !== undefined && item.intelligenceSnapshot !== null && normalizeIntelligenceSnapshot(item.intelligenceSnapshot) === null) return false;
+    return true;
+  })) return { ok: false, error: 'A setup record is missing its id or vehicle, its values are not arrays of finite numbers or null, a revision is malformed, or intelligence provenance is invalid.' };
   if (Array.isArray(parsed.sessions) && !parsed.sessions.every(item => isRecord(item) && item.source === 'user_entered' && typeof item.id === 'string')) return { ok: false, error: 'A session record is not marked user_entered.' };
   return {
     ok: true,

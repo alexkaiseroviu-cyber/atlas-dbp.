@@ -15,7 +15,7 @@ const char* evidence_name(Evidence);   // "missing" | "unconfirmed_fixture" | "v
 
 // Engine features a game adapter can declare. A feature the engine does not implement, or for which the
 // game has no usable data, is declared unsupported and is refused with an explanatory error.
-enum class Feature : int { GripStreetTune, Gearing, Aero, ShareString, CatalogLookup, LapAnalytics, Count };
+enum class Feature : int { GripStreetTune, Gearing, Aero, ShareString, CatalogLookup, LapAnalytics, TuningIntelligence, Count };
 const char* feature_name(Feature);     // snake_case key used in data/adapters/<game>/capabilities.json
 
 // One tuning range per tuning-page item. Keys equal those of data/adapters/<game>/grip-street-ranges.json.

@@ -1,6 +1,6 @@
 # ATLAS-D.B.P engine — audit and hardening, final report (index)
 
-Version `0.7.0-adapters-abi2`. Read in this order:
+Version `0.8.0-tuning-intelligence-abi3`. Read in this order:
 
 1. `docs/AUDIT-REPORT.md` — A. findings (P0-P3), root causes, fixes, open decisions
 2. `CHANGELOG.md` — I. every behavioural change, breaking changes, migration

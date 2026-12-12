@@ -71,6 +71,7 @@ void capabilities_declare_what_the_engine_supports() {
   for (int g = 0; g < 3; ++g) {
     GameAdapter a{}; std::string e; CHECK(make_adapter(static_cast<GameId>(g), a, e));
     CHECK(a.supports(Feature::GripStreetTune) && a.supports(Feature::Gearing) && a.supports(Feature::Aero) && a.supports(Feature::ShareString));
+    CHECK(a.supports(Feature::TuningIntelligence));
     CHECK(!a.supports(Feature::CatalogLookup));   // empty catalogs
     CHECK(!a.supports(Feature::LapAnalytics));    // not implemented
     CHECK(require_feature(a, Feature::Gearing, e));

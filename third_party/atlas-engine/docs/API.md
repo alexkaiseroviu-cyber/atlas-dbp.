@@ -1,11 +1,11 @@
 # API reference
 
-## C ABI (`include/atlas_engine.h`, ABI version 2)
+## C ABI (`include/atlas_engine.h`, ABI version 3)
 
 Contract: thread-safe and reentrant (no mutable global state); no exception crosses the boundary; structs contain only
 IEEE-754 `double`, 32-bit `int` and `char`; every function returns `1` on success and `0` on failure (except the version
-and name getters). **ABI version 2 is purely additive**: every version-1 function and struct is unchanged. Check
-`atlas_engine_abi_version() >= 2` before calling a version-2 function from a host that may link an older library.
+and name getters). **ABI versions 2 and 3 are purely additive**: every earlier function and struct is unchanged. Check
+`atlas_engine_abi_version() >= N` before calling a version-N function from a host that may link an older library.
 
 Error handling (all functions that take `error, error_size`): `error` may be `NULL`; otherwise it always receives a
 NUL-terminated message, truncated to `error_size - 1` bytes. Output structs are zeroed on failure.
@@ -13,7 +13,7 @@ NUL-terminated message, truncated to `error_size - 1` bytes. Output structs are 
 ### Version 1 (unchanged signatures and layouts)
 | Function | Notes |
 |---|---|
-| `const char* atlas_engine_version(void)` | `0.7.0-adapters-abi2` |
+| `const char* atlas_engine_version(void)` | `0.8.0-tuning-intelligence-abi3` |
 | `int atlas_engine_catalog_count(void)` | vehicles in the embedded catalog, `-1` if it cannot be loaded; currently `0` |
 | `int atlas_phase2_compose_grip_street(in, out, error, error_size)` | FH5 fixture ranges only; limits below |
 | `const char* atlas_phase2_range_evidence_status(void)` | `"unconfirmed_fixture_only"` |
@@ -33,7 +33,7 @@ pointer size and are pinned by `tests/unit/c_abi_smoke.c` (also checked on 32-bi
 
 | Function | Purpose |
 |---|---|
-| `int atlas_engine_abi_version(void)` | `2` |
+| `int atlas_engine_abi_version(void)` | `3` |
 | `int atlas_game_count(void)`, `const char* atlas_game_name(int)` | games `ATLAS_GAME_FH5/FH6/FM2023` (0/1/2); `NULL` for an invalid id |
 | `const char* atlas_feature_name(int)`, `atlas_evidence_name(int)`, `atlas_range_field_name(int)` | stable snake_case names; `NULL` if invalid |
 | `int atlas_adapter_get_info(game, atlas_adapter_info*, error, size)` | supported features (`feature_mask`), per-range evidence (`ATLAS_EVIDENCE_*`), range limits, `ranges_verified`, `catalog_evidence` |
@@ -51,8 +51,18 @@ note up to 4096 bytes; `reserved` must be zero.
 
 Unsupported-feature handling: `atlas_adapter_get_info(...).feature_mask` declares what is supported. Today
 `lap_analytics` and `catalog_lookup` are unsupported for every game and have no ABI functions; gearing, aero, tune
-composition and share strings are supported. The catalog's vehicle records are not exposed through the ABI because the
+composition, share strings, and `tuning_intelligence` are supported. The catalog's vehicle records are not exposed through the ABI because the
 embedded catalog is empty (the access design should follow real data).
+
+### Version 3 — Tuning Intelligence
+| Function | Purpose |
+|---|---|
+| `int atlas_discipline_count(void)`, `atlas_discipline_name(int)` | nine discipline objectives (`road`…`speed`) |
+| `atlas_confidence_name`, `atlas_availability_name`, `atlas_parameter_name` | stable names for result fields |
+| `int atlas_recommend_tune(atlas_recommend_input*, atlas_recommend_result*, error, size)` | full recommendation pipeline; returns Partial when only physical analysis is possible |
+| `int atlas_gearing_analyze(game, atlas_gearing_input*, atlas_gearing_analysis*, error, size)` | kinematic gearing analysis (overall ratios, speed/gear, RPM windows, spacing) |
+
+Extended evidence names (additive): `user_entered` (3), `unverified` (4), `unsupported` (5). Availability values distinguish `available`, `physical_only`, `evidence_insufficient`, `unsupported`, `invalid_input`, and `not_applicable`. Game-slider recommendations remain refused until ranges are verified.
 
 ## C++ module interfaces (static library, namespaces `atlas::*`)
 
@@ -60,6 +70,8 @@ embedded catalog is empty (the access design should follow real data).
 |---|---|
 | `phase2.hpp` | `compose_grip_street`, `validate_vehicle`, `validate_ranges`, `validate`, `fh5_grip_street_ranges()`, `kRangeEvidenceStatus` |
 | `phase3.hpp` | `solve_gearing` (2-8 gears), `solve_aero`; limits in the header |
+| `dynamics.hpp` | chassis weights, ride frequency, critical damping, brake share, roll stiffness |
+| `disciplines.hpp` / `domains.hpp` / `recommend.hpp` | Phase 5 domain analyzers and recommendation pipeline |
 | `adapter.hpp` | `GameAdapter`, `make_adapter(name | GameId)`, `require_feature`, `compose(adapter, vehicle, ComposeOptions, tune)`, `Evidence`, `Feature`, `RangeField`, `RangeEvidence`, `range_limits`, `fh5_fixture()` etc. |
 | `serializer.hpp` | `encode`, `decode` (transactional) |
 | `catalog.hpp` | `load_json`, `write_binary`, `load_binary`, `load_embedded` |

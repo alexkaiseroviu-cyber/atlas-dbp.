@@ -24,9 +24,74 @@ export type EngineSolution = {
   notes?: string;
   values?: Record<string, number>;
 };
+
+export type RecommendParameter = {
+  parameterId: number;
+  currentValue: number;
+  proposedValue: number;
+  hasCurrent: number;
+  hasProposed: number;
+  evidence: number;
+  confidence: number;
+  availability: number;
+  unit: string;
+  explanation: string;
+  expectedEffect: string;
+  warning: string;
+};
+
+export type RecommendResult = {
+  success: boolean;
+  error?: string;
+  status?: number;
+  rangesVerified?: boolean;
+  physicalAnalysisComplete?: boolean;
+  summary?: string;
+  rejectionReason?: string;
+  warnings?: string[];
+  parameters?: RecommendParameter[];
+  engineVersion?: string;
+};
+
+export type GearingAnalysisResult = {
+  success: boolean;
+  error?: string;
+  gearCount?: number;
+  finalDrive?: number;
+  predictedTopSpeedKph?: number;
+  ratios?: number[];
+  overall?: number[];
+  speedAtRedlineKph?: number[];
+  rpmAtTargetSpeed?: number[];
+  spacingRatio?: number[];
+  meanSpacing?: number;
+  spacingSpread?: number;
+  tractionWarning?: boolean;
+  powerBandWarning?: boolean;
+  notes?: string;
+};
+
+export type RecommendTuneArgs = {
+  game: EngineGameId;
+  discipline: number;
+  vehicle: Record<string, number>;
+  cgHeightM?: number | null;
+  tireTempFrontC?: number | null;
+  tireTempRearC?: number | null;
+  targetSpeedKph?: number | null;
+  redlineRpm?: number | null;
+  gearCount?: number | null;
+  upgradeCompatibility?: number;
+  requireVerifiedSliders?: boolean;
+  baselineValues?: number[];
+  baselineHasValue?: number[];
+};
+
 type NativeEngineModule = {
   getCapabilities(game: EngineGameId): Promise<EngineCapabilities> | EngineCapabilities;
   composeGripStreet(game: EngineGameId, input: Record<string, number>, requireVerifiedRanges: boolean): Promise<EngineSolution> | EngineSolution;
+  recommendTune?(args: RecommendTuneArgs): Promise<RecommendResult> | RecommendResult;
+  analyzeGearing?(game: EngineGameId, input: Record<string, number>): Promise<GearingAnalysisResult> | GearingAnalysisResult;
 };
 
 let nativeModule: NativeEngineModule | null | undefined;
@@ -50,4 +115,20 @@ export async function composeGripStreet(game: EngineGameId, input: Record<string
   if (!module) return { success: false, error: 'Native engine module is unavailable. Use an ATLAS development build, not Expo Go.' };
   try { return await module.composeGripStreet(game, input, requireVerifiedRanges); }
   catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Native engine call failed.' }; }
+}
+
+export async function recommendTune(args: RecommendTuneArgs): Promise<RecommendResult> {
+  const module = native();
+  if (!module) return { success: false, error: 'Native engine module is unavailable. Use an ATLAS development build, not Expo Go.' };
+  if (!module.recommendTune) return { success: false, error: 'Native engine build does not expose recommendTune (ABI v3 required).' };
+  try { return await module.recommendTune(args); }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Native recommendation failed.' }; }
+}
+
+export async function analyzeGearing(game: EngineGameId, input: Record<string, number>): Promise<GearingAnalysisResult> {
+  const module = native();
+  if (!module) return { success: false, error: 'Native engine module is unavailable. Use an ATLAS development build, not Expo Go.' };
+  if (!module.analyzeGearing) return { success: false, error: 'Native engine build does not expose analyzeGearing (ABI v3 required).' };
+  try { return await module.analyzeGearing(game, input); }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Native gearing analysis failed.' }; }
 }

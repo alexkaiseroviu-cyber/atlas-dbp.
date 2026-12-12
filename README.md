@@ -10,13 +10,13 @@ Offline workstation for Forza Horizon 5, Forza Horizon 6, and Forza Motorsport (
 
 Physical unit conversion is only in `src/units.ts`. Workspace files use `atlas-dbp.workspace` schema 3 (`docs/WORKSPACE-FORMAT.md`), stored at `atlas.preview.v2`. Legacy `atlas.mockup.v1` is read and left in place. Corrupt data is reported and is not replaced with sample records.
 
-The local Expo module bridges Swift/Objective-C++ and Kotlin/JNI to the C++17 engine C ABI v2. Verified-range composition passes `ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES` and is refused while ranges remain unconfirmed fixtures. A separate fixture call can show the engine's own output with that evidence label; those numbers are not written into user-entered fields. Expo Go does not load the module. Lap telemetry parsing is not in this repository; Lap Analysis does not draw stand-in traces. Gearing and aero solvers exist in the library but use unsupported calibration constants, so the workstation does not present their output.
+The local Expo module bridges Swift/Objective-C++ and Kotlin/JNI to the C++17 engine C ABI v3. Verified-range composition passes `ATLAS_COMPOSE_REQUIRE_VERIFIED_RANGES` and is refused while ranges remain unconfirmed fixtures. Phase 5 Tuning Intelligence (`atlas_recommend_tune`) runs physical SI domain analysis with evidence-gated game-slider states; it never invents verified Forza ranges. A separate fixture Grip-Street call can show the legacy composer's output with that evidence label; those numbers are not written into user-entered fields. Expo Go does not load the module. Lap telemetry parsing is not in this repository; Lap Analysis does not draw stand-in traces. Legacy gearing/aero calibration constants remain unsupported; extended gearing analysis reports kinematics with that limitation labeled.
 
 ## Run locally
 
 `npm ci` then `npx expo start`. On an iPhone, open the project in Expo Go only for the JavaScript interface. The engine module requires a development build (`eas build --profile development --platform ios`), which needs an Apple team this environment cannot provide.
 
-`npm test` runs the unit, domain, persistence, workspace, and interface regression checks. `npm run test:autolinking` checks native module discovery. `npm run test:engine` compiles and runs the C++17 engine and the app C ABI contract when CMake is installed. `npm run export:ios` and `npm run export:android` validate JavaScript bundles; they do not compile or install a native app.
+`npm test` runs the unit, domain, persistence, workspace, catalog, intelligence, and interface regression checks. `npm run test:autolinking` checks native module discovery. `npm run test:engine` compiles and runs the C++17 engine and the app C ABI contract when CMake is installed. `npm run export:ios` and `npm run export:android` validate JavaScript bundles; they do not compile or install a native app. See `docs/PHASE-5-TUNING-ENGINE.md` for the Tuning Intelligence contract.
 
 ## EAS build profiles
 

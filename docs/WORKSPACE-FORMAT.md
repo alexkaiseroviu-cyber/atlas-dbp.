@@ -26,7 +26,22 @@ Identity (`make`, `model`) is required by the editor. Other specifications may b
 
 ## Setup (`tunes[]`)
 
-`id`, `vehicleId`, and `values` are required and ids must be non-blank. `values` maps a tuning category to an array of finite numbers or null. Any other value shape is rejected. `evidence` is `user_entered` unless a future verified engine save sets `engine_verified`. `engineValues`, when present, is a separate map returned by the native engine and is not mixed into `values`. `revisions` is an array of `{ id, savedAt, name, notes, values, reason }` with `reason` of `created`, `edited`, or `restored`. Restoring a revision appends the current snapshot and does not delete history.
+`id`, `vehicleId`, and `values` are required and ids must be non-blank. `values` maps a tuning category to an array of finite numbers or null. Any other value shape is rejected.
+
+`evidence` is one of:
+- `user_entered` — typed setup fields
+- `engine_verified` — verified native compose / verified game recommendation
+- `physical_analysis` — Phase 5 intelligence snapshot that is physical SI analysis, not a verified Forza recommendation
+
+### Intelligence snapshot schema (v1)
+
+`intelligenceSnapshot` (optional on setups) stores engine provenance: vehicle/build/game ids, discipline label + engine id, engine/ABI versions, calculation timestamp, status, classification (+ optional `classificationReason`), rangesVerified, physicalAnalysisComplete, summary, warnings, assumptions (including optional-input provenance), and per-parameter current/proposed/evidence/confidence/availability fields. Unknown or malformed snapshots are rejected by `normalizeIntelligenceSnapshot` without discarding the rest of a valid setup during migration.
+
+`engineValues`, when present, is a separate numeric map from the native engine and is not mixed into `values`.
+
+`intelligenceSnapshot`, when present, is a versioned Phase 5 provenance object (`schemaVersion: 1`) carrying game, vehicle/build ids, discipline label + engine discipline id, engine/ABI versions, calculation timestamp, classification/status, assumptions, warnings, and per-parameter evidence/confidence/availability/units. Legacy setups without this field remain valid.
+
+`revisions` is an array of `{ id, savedAt, name, notes, values, reason }` with `reason` of `created`, `edited`, or `restored`. Restoring a revision appends the current typed-values snapshot and does not delete history. Revision history tracks typed `values` only; engine provenance lives on the setup record.
 
 ## Session (`sessions[]`)
 

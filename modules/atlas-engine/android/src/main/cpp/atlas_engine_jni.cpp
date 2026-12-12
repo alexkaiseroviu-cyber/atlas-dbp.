@@ -106,9 +106,143 @@ jstring JNICALL compose(JNIEnv* env, jclass, jint game, jdoubleArray values, jin
   } catch (const std::exception& e) { return failure(env, e.what()); }
   catch (...) { return failure(env, "Unexpected native engine bridge failure."); }
 }
+jstring JNICALL recommend(JNIEnv* env, jclass, jint game, jint discipline, jdoubleArray vehicle,
+                          jint hasCg, jdouble cgHeight, jint hasTemps, jdouble tempFront, jdouble tempRear,
+                          jint hasSpeed, jdouble targetSpeed, jint hasRedline, jdouble redline,
+                          jint gearCount, jint upgradeCompatibility, jint flags,
+                          jint hasBaseline, jdoubleArray baselineValues, jintArray baselineHasValue) {
+  try {
+    if (atlas_engine_abi_version() < 3) return jstr(env, "{\"success\":false,\"error\":\"Engine ABI v3 is required for tuning intelligence.\"}");
+    if (!vehicle || env->GetArrayLength(vehicle) != 9) return jstr(env, "{\"success\":false,\"error\":\"Expected exactly nine physical vehicle inputs.\"}");
+    std::array<jdouble, 9> v{};
+    env->GetDoubleArrayRegion(vehicle, 0, 9, v.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return jstr(env, "{\"success\":false,\"error\":\"Could not read physical inputs.\"}"); }
+    atlas_recommend_input in{};
+    in.struct_size = static_cast<int>(sizeof(in));
+    in.game = game;
+    in.discipline = discipline;
+    in.vehicle.mass_kg = v[0]; in.vehicle.front_weight_fraction = v[1]; in.vehicle.wheelbase_m = v[2];
+    in.vehicle.track_m = v[3]; in.vehicle.tire_diameter_m = v[4]; in.vehicle.drivetrain = static_cast<int>(v[5]);
+    in.vehicle.adjustable_aero = static_cast<int>(v[6]); in.vehicle.power_kw = v[7]; in.vehicle.torque_nm = v[8];
+    in.has_cg_height = hasCg ? 1 : 0; in.cg_height_m = cgHeight;
+    in.has_tire_temps = hasTemps ? 1 : 0; in.tire_temp_front_c = tempFront; in.tire_temp_rear_c = tempRear;
+    in.has_target_speed = hasSpeed ? 1 : 0; in.target_speed_kph = targetSpeed;
+    in.has_redline = hasRedline ? 1 : 0; in.redline_rpm = redline;
+    in.gear_count = gearCount;
+    in.upgrade_compatibility = upgradeCompatibility;
+    in.flags = flags ? static_cast<unsigned int>(ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS) : 0u;
+    if (hasBaseline) {
+      if (!baselineValues || !baselineHasValue || env->GetArrayLength(baselineValues) != 21 || env->GetArrayLength(baselineHasValue) != 21) {
+        return jstr(env, "{\"success\":false,\"error\":\"Baseline must provide 21 values and flags.\"}");
+      }
+      in.has_baseline = 1;
+      in.baseline.struct_size = static_cast<int>(sizeof(in.baseline));
+      std::array<jdouble, 21> bv{};
+      env->GetDoubleArrayRegion(baselineValues, 0, 21, bv.data());
+      jint hv[21] = {};
+      env->GetIntArrayRegion(baselineHasValue, 0, 21, hv);
+      for (int i = 0; i < 21; ++i) { in.baseline.values[i] = bv[static_cast<std::size_t>(i)]; in.baseline.has_value[i] = hv[i]; }
+    }
+    atlas_recommend_result out{};
+    out.struct_size = static_cast<int>(sizeof(out));
+    char error[512] = {};
+    const int filled = atlas_recommend_tune(&in, &out, error, sizeof(error));
+    if (!filled && out.status != ATLAS_RECOMMEND_UNAVAILABLE) {
+      const int status = out.status == 0 ? ATLAS_RECOMMEND_ERROR : out.status;
+      return jstr(env, std::string("{\"success\":false,\"status\":") + std::to_string(status)
+                        + ",\"error\":" + quote(error) + "}");
+    }
+    const bool usable = (out.status == ATLAS_RECOMMEND_SUCCESS || out.status == ATLAS_RECOMMEND_PARTIAL);
+    std::ostringstream json;
+    json << "{\"success\":" << (usable ? "true" : "false")
+         << ",\"engineVersion\":" << quote(atlas_engine_version())
+         << ",\"status\":" << out.status
+         << ",\"rangesVerified\":" << (out.ranges_verified ? "true" : "false")
+         << ",\"physicalAnalysisComplete\":" << (out.physical_analysis_complete ? "true" : "false")
+         << ",\"summary\":" << quote(out.summary)
+         << ",\"rejectionReason\":" << quote(out.rejection_reason)
+         << ",\"warnings\":[";
+    for (int i = 0; i < out.warning_count; ++i) { if (i) json << ','; json << quote(out.warnings[i]); }
+    json << "],\"parameters\":[";
+    for (int i = 0; i < out.parameter_count; ++i) {
+      const atlas_parameter_result& p = out.parameters[i];
+      if (i) json << ',';
+      json << "{\"parameterId\":" << p.parameter_id
+           << ",\"currentValue\":" << number(p.current_value)
+           << ",\"proposedValue\":" << number(p.proposed_value)
+           << ",\"hasCurrent\":" << p.has_current
+           << ",\"hasProposed\":" << p.has_proposed
+           << ",\"evidence\":" << p.evidence
+           << ",\"confidence\":" << p.confidence
+           << ",\"availability\":" << p.availability
+           << ",\"unit\":" << quote(p.unit)
+           << ",\"explanation\":" << quote(p.explanation)
+           << ",\"expectedEffect\":" << quote(p.expected_effect)
+           << ",\"warning\":" << quote(p.warning) << '}';
+    }
+    json << "]";
+    if (!usable) {
+      const char* message = error[0] ? error : (out.rejection_reason[0] ? out.rejection_reason : "Recommendation unavailable.");
+      json << ",\"error\":" << quote(message);
+    }
+    json << "}";
+    return jstr(env, json.str());
+  } catch (const std::exception& e) { return jstr(env, std::string("{\"success\":false,\"error\":") + quote(e.what()) + "}"); }
+  catch (...) { return jstr(env, "{\"success\":false,\"error\":\"Unexpected native recommendation failure.\"}"); }
+}
+
+jstring JNICALL analyze_gearing(JNIEnv* env, jclass, jint game, jdoubleArray values) {
+  try {
+    if (atlas_engine_abi_version() < 3) return jstr(env, "{\"success\":false,\"error\":\"Engine ABI v3 is required for gearing analysis.\"}");
+    if (!values || env->GetArrayLength(values) != 6) return jstr(env, "{\"success\":false,\"error\":\"Expected six gearing inputs.\"}");
+    std::array<jdouble, 6> v{};
+    env->GetDoubleArrayRegion(values, 0, 6, v.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return jstr(env, "{\"success\":false,\"error\":\"Could not read gearing inputs.\"}"); }
+    atlas_gearing_input in{};
+    in.struct_size = static_cast<int>(sizeof(in));
+    in.gear_count = static_cast<int>(v[0]);
+    in.drivetrain = static_cast<int>(v[1]);
+    in.reserved = 0;
+    in.redline_rpm = v[2];
+    in.tire_diameter_m = v[3];
+    in.target_speed_kph = v[4];
+    in.torque_nm = v[5];
+    atlas_gearing_analysis out{};
+    out.struct_size = static_cast<int>(sizeof(out));
+    char error[512] = {};
+    if (!atlas_gearing_analyze(game, &in, &out, error, sizeof(error))) {
+      return jstr(env, std::string("{\"success\":false,\"error\":") + quote(error) + "}");
+    }
+    std::ostringstream json;
+    json << "{\"success\":true,\"gearCount\":" << out.gear_count
+         << ",\"finalDrive\":" << number(out.final_drive)
+         << ",\"predictedTopSpeedKph\":" << number(out.predicted_top_speed_kph)
+         << ",\"meanSpacing\":" << number(out.mean_spacing)
+         << ",\"spacingSpread\":" << number(out.spacing_spread)
+         << ",\"tractionWarning\":" << (out.traction_warning ? "true" : "false")
+         << ",\"powerBandWarning\":" << (out.power_band_warning ? "true" : "false")
+         << ",\"notes\":" << quote(out.notes)
+         << ",\"ratios\":[";
+    for (int i = 0; i < out.gear_count; ++i) { if (i) json << ','; json << number(out.ratios[i]); }
+    json << "],\"overall\":[";
+    for (int i = 0; i < out.gear_count; ++i) { if (i) json << ','; json << number(out.overall[i]); }
+    json << "],\"speedAtRedlineKph\":[";
+    for (int i = 0; i < out.gear_count; ++i) { if (i) json << ','; json << number(out.speed_at_redline_kph[i]); }
+    json << "],\"rpmAtTargetSpeed\":[";
+    for (int i = 0; i < out.gear_count; ++i) { if (i) json << ','; json << number(out.rpm_at_target_speed[i]); }
+    json << "],\"spacingRatio\":[";
+    for (int i = 0; i < out.gear_count - 1; ++i) { if (i) json << ','; json << number(out.spacing_ratio[i]); }
+    json << "]}";
+    return jstr(env, json.str());
+  } catch (const std::exception& e) { return jstr(env, std::string("{\"success\":false,\"error\":") + quote(e.what()) + "}"); }
+  catch (...) { return jstr(env, "{\"success\":false,\"error\":\"Unexpected native gearing analysis failure.\"}"); }
+}
+
 const JNINativeMethod methods[] = {
   {const_cast<char*>("nativeCapabilities"), const_cast<char*>("(I)Ljava/lang/String;"), reinterpret_cast<void*>(capabilities)},
-  {const_cast<char*>("nativeComposeGripStreet"), const_cast<char*>("(I[DI)Ljava/lang/String;"), reinterpret_cast<void*>(compose)}
+  {const_cast<char*>("nativeComposeGripStreet"), const_cast<char*>("(I[DI)Ljava/lang/String;"), reinterpret_cast<void*>(compose)},
+  {const_cast<char*>("nativeRecommendTune"), const_cast<char*>("(II[DIDIDDIDIDIIII[D[I)Ljava/lang/String;"), reinterpret_cast<void*>(recommend)},
+  {const_cast<char*>("nativeAnalyzeGearing"), const_cast<char*>("(I[D)Ljava/lang/String;"), reinterpret_cast<void*>(analyze_gearing)}
 };
 } // namespace
 

@@ -1,19 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView,
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
+import {
+  ENGINE_DISCIPLINES, mapUiDisciplineToEngine, validateEngineDisciplineId, requestTuningIntelligence,
+  compareIntelligenceParameters, buildIntelligenceSnapshot, engineValuesFromSnapshot,
+  type IntelligenceView,
+} from './src/tuningIntelligence';
 import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters, unitLabels, type UnitSystem } from './src/units';
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
+import { EMPTY_VEHICLE_CATALOG, searchVehicleCatalog, type VehicleCatalog, type VehicleGameId } from './src/vehicleCatalog';
+import {
+  initialCatalogLifecycle,
+  importCatalogDocument,
+  persistCatalogLifecycle,
+  restoreCatalogLifecycle,
+  type CatalogLifecycle,
+} from './src/catalogPersistence';
 import { validateTuningRequest } from './src/domain';
 import { inspectImportedDashPacketHex, LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
 import {
   APP_VERSION, ENGINE_ABI_VERSION, ENGINE_SOURCE_VERSION, PRIMARY_DESTINATIONS, SUPPORTED_GAMES, UPGRADE_CATEGORIES,
-  buildRecordSignature, commitSetup, diffLists, diffParameterMaps, diffRevisionViews, engineDiscipline, migrateUpgrades, navSelection, parseWorkspaceDocument, revisionViews,
+  buildRecordSignature, commitSetup, diffLists, diffParameterMaps, diffRevisionViews, engineDiscipline, migrateStoredTune, migrateUpgrades, navSelection, parseWorkspaceDocument, revisionViews,
   profileErrors, restoreSetupRevision, setupMatches, toggleSelection, upgradeCategoriesFor, vehicleMatches,
   verifiedSolutionAllowed, workspaceExport, type StoredTune, type TuneValues, type WorkspaceScreen,
 } from './src/workspace';
@@ -174,12 +187,7 @@ function migrateVehicles(input: unknown[]): Vehicle[] {
 }
 function migrateTunes(input: unknown[]): Tune[] {
   if (!Array.isArray(input)) return [];
-  return input.filter((item: any) => item && typeof item.id === 'string' && typeof item.vehicleId === 'string').map((item: any) => ({
-    ...item,
-    evidence: item.evidence === 'engine_verified' ? 'engine_verified' : 'user_entered',
-    values: item.values && typeof item.values === 'object' ? item.values : {},
-    revisions: Array.isArray(item.revisions) ? item.revisions : [],
-  }));
+  return input.map(item => migrateStoredTune(item)).filter((item): item is Tune => item !== null);
 }
 function migrateSessions(input: unknown[]): UserSession[] {
   if (!Array.isArray(input)) return [];
@@ -256,6 +264,14 @@ export default function App() {
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [garageQuery, setGarageQuery] = useState('');
   const [garageGame, setGarageGame] = useState('All');
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogGame, setCatalogGame] = useState<VehicleGameId>('FH5');
+  const [catalogLifecycle, setCatalogLifecycle] = useState<CatalogLifecycle>(() => initialCatalogLifecycle());
+  const [vehicleCatalog, setVehicleCatalog] = useState<VehicleCatalog>(EMPTY_VEHICLE_CATALOG);
+  const [catalogImportText, setCatalogImportText] = useState('');
+  const [catalogImportError, setCatalogImportError] = useState('');
+  const intelligenceBusyRef = useRef(false);
+  const intelligenceRequestIdRef = useRef(0);
   const [draftUnits, setDraftUnits] = useState<UnitSystem>('Metric');
   const [draftUnitsConfirmed, setDraftUnitsConfirmed] = useState(true);
   const [setupQuery, setSetupQuery] = useState('');
@@ -291,6 +307,13 @@ export default function App() {
   const [stylePresetId, setStylePresetId] = useState<StylePresetId>('NEUTRAL');
   const [dashHex, setDashHex] = useState('');
   const [dashInspect, setDashInspect] = useState<ParsedDashPacket | null>(null);
+  const [intelligence, setIntelligence] = useState<IntelligenceView | null>(null);
+  const [intelligenceBusy, setIntelligenceBusy] = useState(false);
+  const [engineDisciplineId, setEngineDisciplineId] = useState(1);
+  const [cgHeightInput, setCgHeightInput] = useState('');
+  const [targetSpeedInput, setTargetSpeedInput] = useState('');
+  const [redlineInput, setRedlineInput] = useState('');
+  const [gearCountInput, setGearCountInput] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -319,6 +342,33 @@ export default function App() {
     saveWorkspace(AsyncStorage, { version: 3, vehicles, tunes, sessions, preferences, selectedVehicleId: selectedVehicleId || null, recovery: [] })
       .catch(error => Alert.alert('Storage warning', `The latest local changes could not be saved: ${error instanceof Error ? error.message : 'unknown storage error'}`));
   }, [loaded, persistenceWritable, vehicles, tunes, sessions, preferences, selectedVehicleId]);
+
+  useEffect(() => {
+    let alive = true;
+    restoreCatalogLifecycle(AsyncStorage).then(lifecycle => {
+      if (!alive) return;
+      setCatalogLifecycle(lifecycle);
+      setVehicleCatalog(lifecycle.catalog);
+      if (lifecycle.message) setRecoveryMessage(lifecycle.message);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => () => {
+    intelligenceRequestIdRef.current += 1;
+    intelligenceBusyRef.current = false;
+  }, []);
+
+  useEffect(() => {
+    if (!catalogLifecycle.persistenceEnabled) return;
+    if (catalogLifecycle.status !== 'ready' && catalogLifecycle.status !== 'empty') return;
+    const generation = catalogLifecycle.generation;
+    persistCatalogLifecycle(AsyncStorage, catalogLifecycle, vehicleCatalog, generation).then(result => {
+      if (!result.ok && result.reason !== 'Stale catalog generation; persist skipped.') {
+        Alert.alert('Catalog storage warning', 'The vehicle catalog could not be saved locally: ' + result.reason);
+      }
+    });
+  }, [catalogLifecycle, vehicleCatalog]);
 
   const vehicle = vehicles.find(item => item.id === selectedVehicleId) || vehicles[0] || EMPTY_VEHICLE;
   const hasVehicle = vehicles.some(item => item.id === vehicle.id);
@@ -358,6 +408,10 @@ export default function App() {
     ...current, builds: current.builds.map(item => item.id === activeBuild(current).id ? { ...item, ...patch, updatedAt: Date.now() } : item),
   }));
   const selectVehicle = (id: string, keepDraft = false) => {
+    intelligenceRequestIdRef.current += 1;
+    intelligenceBusyRef.current = false;
+    setIntelligenceBusy(false);
+    setIntelligence(null);
     setSelectedVehicleId(id);
     if (!keepDraft) { setActiveTuneId(null); setManualInputs({}); setValues(cloneValues()); setEngineSolution(null); setEngineMode(null); }
   };
@@ -555,6 +609,71 @@ export default function App() {
       Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
     } finally { setEngineBusy(false); }
   };
+  const runTuningIntelligence = async () => {
+    if (intelligenceBusyRef.current) return;
+    if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) {
+      Alert.alert('Vehicle required', 'Select a user-entered vehicle with complete physical specifications.');
+      return;
+    }
+    if (vehicle.drivetrain === 'Unknown' || vehicle.adjustableAero == null) {
+      Alert.alert('Profile incomplete', 'Drivetrain and adjustable aero are required.');
+      return;
+    }
+    const gameId = ENGINE_GAME[vehicle.game];
+    if (gameId === undefined) { Alert.alert('Engine unavailable', 'This game cannot be sent to the engine.'); return; }
+    const disciplineCheck = validateEngineDisciplineId(engineDisciplineId);
+    if (!disciplineCheck.ok) {
+      Alert.alert('Unsupported discipline', disciplineCheck.error);
+      return;
+    }
+    const cg = cgHeightInput.trim() ? Number(cgHeightInput) : null;
+    const speed = targetSpeedInput.trim() ? Number(targetSpeedInput) : null;
+    const redline = redlineInput.trim() ? Number(redlineInput) : null;
+    const gears = gearCountInput.trim() ? Number(gearCountInput) : null;
+    if (cgHeightInput.trim() && !Number.isFinite(cg)) { Alert.alert('Invalid CG height', 'CG height must be a finite number in meters, or left blank.'); return; }
+    if (targetSpeedInput.trim() && !Number.isFinite(speed)) { Alert.alert('Invalid target speed', 'Target speed must be a finite number in kph, or left blank.'); return; }
+    if (redlineInput.trim() && !Number.isFinite(redline)) { Alert.alert('Invalid redline', 'Redline must be a finite RPM value, or left blank.'); return; }
+    if (gearCountInput.trim() && (!Number.isInteger(gears) || (gears !== 0 && (gears! < 2 || gears! > 8)))) {
+      Alert.alert('Invalid gear count', 'Gear count must be blank (engine default 6), 0, or an integer from 2 to 8.');
+      return;
+    }
+    try {
+      const input = toEngineVehicleInput({
+        mass: parsePhysicalNumber(vehicle.weight, 'weight'), frontWeightPercent: parsePhysicalNumber(vehicle.front, 'Front weight distribution'),
+        wheelbase: parsePhysicalNumber(vehicle.wheelbase, 'Wheelbase'), track: parsePhysicalNumber(vehicle.track, 'Track width'),
+        tireDiameter: parsePhysicalNumber(vehicle.tireDiameter, 'Tire diameter'), drivetrain: vehicle.drivetrain,
+        adjustableAero: vehicle.adjustableAero === true, power: parsePhysicalNumber(vehicle.power, 'Power'), torque: parsePhysicalNumber(vehicle.torque, 'Torque'),
+      }, vehicle.physicalInputUnits);
+      intelligenceBusyRef.current = true;
+      setIntelligenceBusy(true);
+      setIntelligence(null);
+      const requestId = ++intelligenceRequestIdRef.current;
+      const result = await requestTuningIntelligence({
+        game: gameId,
+        discipline: disciplineCheck.id,
+        vehicle: input,
+        cgHeightM: cg !== null && Number.isFinite(cg) ? cg : null,
+        targetSpeedKph: speed !== null && Number.isFinite(speed) ? speed : null,
+        redlineRpm: redline !== null && Number.isFinite(redline) ? redline : null,
+        gearCount: gears !== null && Number.isFinite(gears) ? gears : 0,
+        upgradeCompatibility: 0,
+        requireVerifiedSliders: true,
+      });
+      if (requestId !== intelligenceRequestIdRef.current) return;
+      setIntelligence(result);
+      if (!result.ok) {
+        const title = result.status === 'invalid_request' ? 'Invalid request'
+          : result.status === 'unavailable' ? 'Evidence insufficient'
+            : 'Tuning intelligence unavailable';
+        Alert.alert(title, result.error || result.rejectionReason || result.classificationReason || 'Request failed.');
+      }
+    } catch (error) {
+      Alert.alert('Physical input validation failed', error instanceof Error ? error.message : 'Check the physical inputs and unit system.');
+    } finally {
+      intelligenceBusyRef.current = false;
+      setIntelligenceBusy(false);
+    }
+  };
   const buildProvisionalInput = () => {
     if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) return null;
     if (vehicle.drivetrain === 'Unknown') return null;
@@ -661,13 +780,19 @@ export default function App() {
     const draftTune = {
       vehicleId: vehicle.id, buildId: build.id, buildSignature: currentSignature,
       name: existing?.name || `${vehicle.make} ${vehicle.model} · ${discipline}`,
-      game: vehicle.game, discipline, values: parsed, notes: existing?.notes || '', evidence: 'user_entered' as const, engineValues: null,
+      game: vehicle.game, discipline, values: parsed, notes: existing?.notes || '',
+      // Typed values remain user-entered. Preserve attached engine provenance instead of wiping it.
+      evidence: existing?.evidence === 'engine_verified' || existing?.evidence === 'physical_analysis'
+        ? existing.evidence
+        : 'user_entered' as const,
+      engineValues: existing?.engineValues ?? null,
+      intelligenceSnapshot: existing?.intelligenceSnapshot ?? null,
     };
     const next = commitSetup(existing, draftTune, Date.now(), uid());
     setValues(parsed);
     setTunes(old => existing ? old.map(item => item.id === existing.id ? next : item) : [next, ...old]);
     setActiveTuneId(next.id);
-    Alert.alert(existing ? 'Setup updated' : 'Setup saved', 'Stored on this device as user-entered values. No game range or lap-time claim was added.');
+    Alert.alert(existing ? 'Setup updated' : 'Setup saved', 'Typed fields stored as user-entered values. Attached engine provenance was preserved when present.');
   };
   const loadTune = (tune: Tune) => {
     const target = vehicles.find(item => item.id === tune.vehicleId);
@@ -711,6 +836,47 @@ export default function App() {
       } },
     ]);
   };
+  const importOfflineCatalog = () => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(catalogImportText); }
+    catch { setCatalogImportError('The catalog text is not valid JSON.'); return; }
+    const applied = importCatalogDocument(catalogLifecycle, vehicleCatalog, parsed);
+    if (!applied.ok) {
+      setCatalogImportError(applied.error);
+      return;
+    }
+    setCatalogLifecycle(applied.lifecycle);
+    setVehicleCatalog(applied.lifecycle.catalog);
+    setCatalogImportText('');
+    setCatalogImportError('');
+    const report = applied.report;
+    Alert.alert('Catalog imported', report.acceptedCount + ' record(s) added. ' + report.conflicts.length + ' conflicted record(s) were preserved for review; ' + report.reviewRequired.length + ' record(s) need review. The Garage was not modified.');
+  };
+
+  const recoverCatalogFromPreserved = () => {
+    if (!catalogLifecycle.preservedRaw) {
+      Alert.alert('No preserved catalog', 'There is no preserved catalog payload available for recovery.');
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(catalogLifecycle.preservedRaw);
+      const recoveryLifecycle: CatalogLifecycle = {
+        ...catalogLifecycle,
+        status: catalogLifecycle.status === 'loading' ? 'failed' : catalogLifecycle.status,
+      };
+      const applied = importCatalogDocument(recoveryLifecycle, EMPTY_VEHICLE_CATALOG, parsed);
+      if (!applied.ok) {
+        setRecoveryMessage(applied.error);
+        return;
+      }
+      setCatalogLifecycle(applied.lifecycle);
+      setVehicleCatalog(applied.lifecycle.catalog);
+      setRecoveryMessage('Recovered the preserved vehicle catalog into the active catalog.');
+    } catch {
+      setRecoveryMessage('The preserved vehicle catalog could not be parsed for recovery.');
+    }
+  };
+
   const resetWorkspace = () => Alert.alert('Erase local workspace?', 'This deletes vehicles, builds, setups, user-entered lap notes, and preferences stored by ATLAS on this device.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Erase', style: 'destructive', onPress: async () => {
@@ -725,6 +891,7 @@ export default function App() {
   ]);
 
   const visibleVehicles = vehicles.filter(item => vehicleMatches(item, garageQuery, garageGame));
+  const catalogResults = searchVehicleCatalog(vehicleCatalog, catalogQuery, { gameId: catalogGame });
   const visibleTunes = tunes.filter(item => setupMatches(item, `${vehicles.find(v => v.id === item.vehicleId)?.make || ''} ${vehicles.find(v => v.id === item.vehicleId)?.model || ''}`, setupQuery, setupGame, setupVehicle, setupDiscipline));
   const disciplineOptions = ['All', ...new Set(tunes.map(item => item.discipline).filter(Boolean))];
   const metricRows: [string, string][] = [
@@ -752,7 +919,7 @@ export default function App() {
     body = <>
       {header('ATLAS-D.B.P', 'Local baseline', 'Choose the Forza title you work with most. Change it later in Settings. Nothing leaves this device.')}
       <Card><Label>Default game</Label><View style={styles.disciplineGrid}>{GAMES.map(game => <Chip key={game} title={game} selected={(preferences.preferredGame || 'Forza Horizon 5') === game} onPress={() => setPreferences(current => ({ ...current, preferredGame: game }))} />)}</View>
-        <Notice>There is no official vehicle catalog in this build. You enter the specifications you know. Unknown values stay blank. Engine results stay labeled with their evidence.</Notice>
+        <Notice>The embedded vehicle database is being populated from verified, redistributable sources. Until a record is verified, add your own vehicle profile. Unknown values stay blank.</Notice>
         <Button title="OPEN GARAGE" variant="primary" onPress={() => setPreferences(current => ({ ...current, onboardingComplete: true }))} /></Card>
     </>;
   } else if (screen === 'Garage') {
@@ -770,6 +937,35 @@ export default function App() {
             <View style={styles.buttonRow}><Button title="QUICK IDENTITY" onPress={() => openVehicleCreator('quick')} /><Button title="ONE-TAP RETUNE" onPress={reuseLastQuickVehicle} /></View></>}
       </Card>
       <View style={styles.statsRow}><Stat value={String(vehicles.length).padStart(2, '0')} label="Vehicles" /><Stat value={String(tunes.length).padStart(2, '0')} label="Setups" /><Stat value={String(vehicles.reduce((count, item) => count + item.builds.length, 0)).padStart(2, '0')} label="Builds" /></View>
+      <SectionTitle title="VEHICLE DATABASE" trailing={String(catalogResults.length) + ' MATCHES'} />
+      <View style={styles.chipWrap}>
+        {([{ id: 'FH5', label: 'HORIZON 5' }, { id: 'FH6', label: 'HORIZON 6' }, { id: 'FM2023', label: 'MOTORSPORT' }] as const).map(game => <Chip key={game.id} title={game.label} selected={catalogGame === game.id} onPress={() => setCatalogGame(game.id)} />)}
+      </View>
+      <TextInput accessibilityLabel="Search vehicle database" value={catalogQuery} onChangeText={setCatalogQuery} placeholder="Search manufacturer or model" placeholderTextColor={palette.muted} style={styles.input} />
+      {catalogResults.length === 0 ? <Notice>No vehicle records are currently stored for {catalogGame}. Import a locally sourced catalog below. No placeholder vehicles or specifications are inserted.</Notice> : catalogResults.map(record => <Card key={record.id}>
+        <View style={styles.heroTop}><View style={styles.heroIdentity}><Label>{record.gameId} · {record.recordStatus.replace(/_/g, ' ')}</Label><AppText style={styles.cardHeading}>{record.displayName.value || ((record.manufacturer.value || 'Unknown') + ' ' + (record.model.value || 'Vehicle'))}</AppText><AppText style={styles.smallMuted}>{record.modelYear.value ?? 'Year not verified'} · {record.category.value || 'Category unavailable'}</AppText></View></View>
+        <View style={styles.heroMetrics}><Stat value={record.drivetrain.value || '—'} label="Layout" /><Stat value={record.powerKilowatts.value === null ? '—' : String(record.powerKilowatts.value)} label="kW" /><Stat value={record.massKilograms.value === null ? '—' : String(record.massKilograms.value)} label="kg" /></View>
+        <View style={styles.stackBlock}>
+          <AppText style={styles.micro}>FIELD EVIDENCE · IDENTITY {record.manufacturer.status} / {record.model.status} · YEAR {record.modelYear.status} · DRIVETRAIN {record.drivetrain.status} · POWER {record.powerKilowatts.status} · MASS {record.massKilograms.status}</AppText>
+          {vehicleCatalog.sources.filter(source => {
+            const fields = [record.manufacturer, record.model, record.modelYear, record.displayName, record.classification, record.category, record.dlc, record.engineConfiguration, record.displacementLitres, record.aspiration, record.drivetrain, record.powerKilowatts, record.torqueNewtonMetres, record.massKilograms, record.frontWeightFraction, record.cylinderCount, record.transmission, record.gearCount];
+            return fields.some(field => field.sourceIds.includes(source.id));
+          }).map(source => <AppText key={source.id} style={styles.smallMuted}>SOURCE · {source.title} · {source.publisher} · {source.license} · {source.retrievedAt}</AppText>)}
+          {record.conflicts.length > 0 ? <Notice>CONFLICTED FIELDS · {record.conflicts.map(conflict => conflict.field).join(', ')}. Competing candidates are retained; this record is not promoted to verified.</Notice> : null}
+          {record.notes.map((note, index) => <AppText key={record.id + '-note-' + index} style={styles.smallMuted}>{note}</AppText>)}
+        </View>
+      </Card>)}
+      <Card><Label>Offline catalog import · schema 1</Label>
+        <AppText style={styles.smallMuted}>Paste a JSON catalog containing sources and records. Imports are validated atomically and stored locally, separately from Garage profiles. Duplicate identities reject the batch; conflicted records remain marked for review.</AppText>
+        <AppText style={styles.micro}>Restore status: {catalogLifecycle.status} · persistence {catalogLifecycle.persistenceEnabled ? 'enabled' : 'blocked'}</AppText>
+        {catalogLifecycle.message ? <Notice>{catalogLifecycle.message}</Notice> : null}
+        {catalogLifecycle.preservedRaw ? <Button title="RECOVER PRESERVED CATALOG" onPress={recoverCatalogFromPreserved} /> : null}
+        <TextInput accessibilityLabel="Offline vehicle catalog JSON" value={catalogImportText} onChangeText={setCatalogImportText} multiline placeholder="Paste catalog JSON" placeholderTextColor={palette.muted} style={[styles.input, styles.exportBox]} />
+        <Button title="VALIDATE AND IMPORT CATALOG" variant="primary" disabled={catalogLifecycle.status === 'loading' || !catalogImportText.trim()} onPress={importOfflineCatalog} />
+        {catalogImportError ? <Notice>{catalogImportError}</Notice> : null}
+        <AppText style={styles.micro}>{vehicleCatalog.records.length} locally stored record(s) · {vehicleCatalog.sources.length} source(s) · offline</AppText>
+      </Card>
+
       <SectionTitle title="Filter" trailing={`${visibleVehicles.length} SHOWN`} />
       <TextInput accessibilityLabel="Search vehicles" value={garageQuery} onChangeText={setGarageQuery} placeholder="Search make, model, year, PI, drivetrain" placeholderTextColor={palette.muted} style={styles.input} />
       <View style={styles.chipWrap}><Chip title="All games" selected={garageGame === 'All'} onPress={() => setGarageGame('All')} />{GAMES.map(game => <Chip key={game} title={shortGame(game)} selected={garageGame === game} onPress={() => setGarageGame(game)} />)}</View>
@@ -847,9 +1043,103 @@ export default function App() {
         <Card><Label>Vehicle and build</Label><AppText style={styles.cardHeading}>{vehicle.make} {vehicle.model}</AppText>
           <AppText style={styles.smallMuted}>{vehicle.game} · {build.name} · {selectedUpgrades} recorded parts · {vehicle.physicalInputUnits || 'units not recorded'}</AppText>
           <View style={styles.buttonRow}><Button title="SPECIFICATIONS" compact stretch onPress={() => openVehicleEditor(vehicle)} /><Button title="BUILD" compact stretch onPress={() => setScreen('Build')} /></View>
-          <Label>Discipline label · not an engine input</Label>
-          <View style={styles.disciplineGrid}>{disciplines.map(item => <Chip key={item} title={item} selected={discipline === item} onPress={() => setDiscipline(item)} />)}</View>
-          <AppText style={styles.smallMuted}>These names organize your notes. The engine exposes one Grip-Street composer. It does not accept this label, and the label is not a verified game mode.</AppText>
+          <Label>Setup organization label</Label>
+          <View style={styles.disciplineGrid}>{disciplines.map(item => <Chip key={item} title={item} selected={discipline === item} onPress={() => {
+            setDiscipline(item);
+            const mapped = mapUiDisciplineToEngine(item);
+            if (mapped.ok) setEngineDisciplineId(mapped.engineId);
+            else Alert.alert('Unsupported discipline', mapped.error);
+          }} />)}</View>
+          <Label>Engine discipline objective</Label>
+          <View style={styles.disciplineGrid}>{ENGINE_DISCIPLINES.map(item => <Chip key={item.id} title={item.label} selected={engineDisciplineId === item.id} onPress={() => setEngineDisciplineId(item.id)} />)}</View>
+          <AppText style={styles.smallMuted}>Organization labels stay local and map exhaustively onto engine discipline IDs. Unknown labels are rejected — they never silently become circuit. Neither invents a verified Forza game mode.</AppText>
+        </Card>
+        <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Tuning intelligence</AppText><AppText style={styles.pillTag}>ABI v3</AppText></View>
+          <Notice>PHASE 5 PIPELINE · Physical SI analysis runs locally. Game-slider recommendations stay evidence-gated until verified ranges exist. Missing evidence is reported, never invented. Physical analysis is never labeled as a verified game recommendation.</Notice>
+          <Notice>OPTIONAL ASSUMPTIONS · Leave blank when unknown. Blank fields are not treated as verified vehicle specifications. The engine may apply its own documented defaults only when an optional field is omitted.</Notice>
+          <Label>Optional CG height (m) · user-entered assumption · required for brake load-transfer</Label>
+          <TextInput accessibilityLabel="CG height meters" value={cgHeightInput} onChangeText={setCgHeightInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional target speed (kph) · user-entered assumption · gearing / aero</Label>
+          <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional redline (rpm) · user-entered assumption</Label>
+          <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Label>Optional gear count · blank uses engine default (6); enter 0–8 explicitly if known</Label>
+          <TextInput accessibilityLabel="Gear count" value={gearCountInput} onChangeText={setGearCountInput} placeholder="leave blank for engine default" placeholderTextColor={palette.muted} keyboardType="number-pad" style={styles.input} />
+          <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST RECOMMENDATIONS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
+          {intelligence ? <View style={styles.engineResults}>
+            <AppText style={styles.parameterName}>Status: {intelligence.status} · classification: {intelligence.classification}</AppText>
+            <AppText style={styles.smallMuted}>Ranges verified: {intelligence.rangesVerified ? 'yes' : 'no'} · physical analysis: {intelligence.physicalAnalysisComplete ? 'complete' : 'incomplete'}</AppText>
+            {intelligence.classificationReason ? <AppText style={styles.micro}>{intelligence.classificationReason}</AppText> : null}
+            <AppText style={styles.smallMuted}>{intelligence.summary || intelligence.error || intelligence.rejectionReason}</AppText>
+            {intelligence.classification === 'physical_analysis_only' ? <Notice>PHYSICAL ANALYSIS ONLY · These results are SI engineering calculations, not verified Forza slider recommendations.</Notice> : null}
+            {intelligence.classification === 'evidence_insufficient' ? <Notice>EVIDENCE INSUFFICIENT · Actionable game recommendations are blocked until verified ranges exist.</Notice> : null}
+            {intelligence.warnings.map((warning, index) => <Notice key={`iw-${index}`}>{warning}</Notice>)}
+            {compareIntelligenceParameters(intelligence).length > 0 ? <>
+              <AppText style={styles.parameterName}>Baseline → proposed</AppText>
+              {compareIntelligenceParameters(intelligence).map(delta => <View key={delta.id} style={styles.dataRow}>
+                <AppText style={styles.smallMuted}>{delta.id}</AppText>
+                <AppText style={styles.dataValue}>{delta.from} → {delta.to}</AppText>
+              </View>)}
+            </> : null}
+            {intelligence.parameters.map(parameter => <View key={parameter.id} style={styles.stackBlock}>
+              <View style={styles.rowBetween}>
+                <AppText style={styles.parameterName}>{parameter.id}</AppText>
+                <AppText style={styles.pillTag}>{parameter.availability}</AppText>
+              </View>
+              <AppText style={styles.smallMuted}>Current: {parameter.current === null ? '—' : String(parameter.current)} · Proposed: {parameter.proposed === null ? '—' : String(parameter.proposed)} {parameter.unit}</AppText>
+              <AppText style={styles.micro}>Evidence: {parameter.evidence} · Confidence: {parameter.confidence}</AppText>
+              {parameter.explanation ? <AppText style={styles.smallMuted}>{parameter.explanation}</AppText> : null}
+              {parameter.expectedEffect ? <AppText style={styles.smallMuted}>Effect: {parameter.expectedEffect}</AppText> : null}
+              {parameter.tradeOffs && parameter.tradeOffs !== parameter.expectedEffect ? <AppText style={styles.smallMuted}>Trade-offs: {parameter.tradeOffs}</AppText> : null}
+              {parameter.assumptions ? <AppText style={styles.micro}>{parameter.assumptions}</AppText> : null}
+              {parameter.missingEvidence ? <AppText style={styles.micro}>Missing: {parameter.missingEvidence}</AppText> : null}
+              {parameter.warning ? <Notice>{parameter.warning}</Notice> : null}
+            </View>)}
+            {intelligence.ok && intelligence.parameters.some(p => p.proposed !== null) ? <Button title="SAVE INTELLIGENCE SNAPSHOT" onPress={() => {
+              const disciplineCheck = validateEngineDisciplineId(engineDisciplineId);
+              if (!disciplineCheck.ok) {
+                Alert.alert('Unsupported discipline', disciplineCheck.error);
+                return;
+              }
+              const now = Date.now();
+              const snapshot = buildIntelligenceSnapshot({
+                game: vehicle.game,
+                vehicleId: vehicle.id,
+                buildId: build.id,
+                disciplineLabel: discipline,
+                engineDisciplineId: disciplineCheck.id,
+                view: intelligence,
+                assumptions: {
+                  cg_height_m: cgHeightInput.trim() || null,
+                  target_speed_kph: targetSpeedInput.trim() || null,
+                  redline_rpm: redlineInput.trim() || null,
+                  gear_count: gearCountInput.trim() || null,
+                  cg_height_m_provenance: cgHeightInput.trim() ? 'user_entered' : 'unset',
+                  target_speed_kph_provenance: targetSpeedInput.trim() ? 'user_entered' : 'unset',
+                  redline_rpm_provenance: redlineInput.trim() ? 'user_entered' : 'unset',
+                  gear_count_provenance: gearCountInput.trim() ? 'user_entered' : 'engine_default_when_zero',
+                  require_verified_sliders: true,
+                  classification: intelligence.classification,
+                  classification_reason: intelligence.classificationReason || null,
+                },
+                calculatedAt: now,
+                engineVersion: intelligence.engineVersion || ENGINE_SOURCE_VERSION,
+                abiVersion: ENGINE_ABI_VERSION,
+              });
+              const values = engineValuesFromSnapshot(snapshot);
+              const next = commitSetup(null, {
+                vehicleId: vehicle.id, buildId: build.id, buildSignature: currentSignature,
+                name: `${vehicle.make} ${vehicle.model} · Intelligence`, game: vehicle.game, discipline,
+                values: {},
+                notes: `Phase 5 intelligence snapshot (${intelligence.classification}). Typed fields were not overwritten.`,
+                evidence: intelligence.classification === 'verified_game_recommendation' ? 'engine_verified' : 'physical_analysis',
+                engineValues: values,
+                intelligenceSnapshot: snapshot,
+              }, now, uid());
+              setTunes(old => [next, ...old]);
+              Alert.alert('Snapshot saved', 'Stored with versioned intelligence provenance. Typed fields were not overwritten.');
+            }} /> : null}
+          </View> : null}
         </Card>
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Provisional calculator</AppText><AppText style={styles.pillTag}>UNCONFIRMED FIXTURE</AppText></View>
           <Notice>PROVISIONAL PATH · Returns labeled unconfirmed_fixture numbers while RANGE_REGISTRY has no verified data. Never treat these as confirmed game settings or real-car guidance.</Notice>
@@ -1041,7 +1331,7 @@ export default function App() {
       {compareMode === 'setups' ? <Card><Label>Select up to four setups</Label>
         {tunes.map(item => <Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: compareSetupIds.includes(item.id) }} accessibilityLabel={item.name} onPress={() => setCompareSetupIds(toggleSelection(compareSetupIds, item.id, 4))} style={[styles.compareSelect, compareSetupIds.includes(item.id) && styles.vehicleCardActive]}>
           <AppText style={styles.upgradeCheck}>{compareSetupIds.includes(item.id) ? '✓' : '○'}</AppText>
-          <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.name}</AppText><AppText style={styles.smallMuted}>{item.game} · {item.discipline} · {item.evidence === 'engine_verified' ? 'Engine verified' : 'User-entered'}</AppText></View>
+          <View style={styles.vehicleInfo}><AppText style={styles.vehicleName}>{item.name}</AppText><AppText style={styles.smallMuted}>{item.game} · {item.discipline} · {item.evidence === 'engine_verified' ? 'Engine verified' : item.evidence === 'physical_analysis' ? 'Physical analysis' : 'User-entered'}</AppText></View>
         </Pressable>)}
         {selectedSetups.length >= 2 ? <View style={styles.stackBlock}><Label>Setup values · recorded numbers only</Label>
           {diffParameterMaps(selectedSetups[0].values, selectedSetups[1].values, PARAMS).map(row => <View key={`${row.category}-${row.parameter}`} style={styles.dataRow}><AppText style={styles.smallMuted}>{row.category} · {row.parameter}</AppText><AppText style={styles.dataValue}>{row.left ?? '—'} → {row.right ?? '—'} · {row.relation}</AppText></View>)}
@@ -1088,7 +1378,7 @@ export default function App() {
         const savedBuild = owner?.builds.find(item => item.id === tune.buildId);
         const stale = !savedBuild || buildSignature(savedBuild) !== tune.buildSignature;
         const open = historyTuneId === tune.id;
-        return <Card key={tune.id}><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{tune.discipline}</AppText><AppText style={styles.pillTag}>{tune.evidence === 'engine_verified' ? 'ENGINE VERIFIED' : 'USER ENTERED'}</AppText></View>
+        return <Card key={tune.id}><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{tune.discipline}</AppText><AppText style={styles.pillTag}>{tune.evidence === 'engine_verified' ? 'ENGINE VERIFIED' : tune.evidence === 'physical_analysis' ? 'PHYSICAL ANALYSIS' : 'USER ENTERED'}</AppText></View>
           <TextInput accessibilityLabel={`Name for ${tune.name}`} value={nameDrafts[tune.id] ?? tune.name} onChangeText={name => setNameDrafts(old => ({ ...old, [tune.id]: name }))} onEndEditing={() => {
             const name = nameDrafts[tune.id];
             if (name === undefined || name === tune.name) return;
@@ -1106,7 +1396,17 @@ export default function App() {
           }} placeholder="Conditions, priorities, reminders" placeholderTextColor={palette.muted} multiline style={[styles.input, styles.multilineInput]} />
           {stale ? <Notice>BUILD MISMATCH · The recorded parts changed after this setup was saved.</Notice> : null}
           {tune.engineValues ? <AppText style={styles.smallMuted}>Separate engine values are attached. They are not mixed into the typed fields.</AppText> : null}
-          <View style={styles.buttonRow}><Button title="OPEN IN TUNE" compact stretch onPress={() => loadTune(tune)} /><Button title="DUPLICATE" compact stretch onPress={() => { const copy = commitSetup(null, { ...tune, name: `${tune.name} copy`, evidence: 'user_entered' }, Date.now(), uid()); setTunes(old => [copy, ...old]); }} /></View>
+          {tune.intelligenceSnapshot ? <AppText style={styles.smallMuted}>Intelligence provenance: {tune.intelligenceSnapshot.classification} · ABI {tune.intelligenceSnapshot.abiVersion} · {tune.intelligenceSnapshot.parameters.length} parameters</AppText> : null}
+          <View style={styles.buttonRow}><Button title="OPEN IN TUNE" compact stretch onPress={() => loadTune(tune)} /><Button title="DUPLICATE" compact stretch onPress={() => {
+            const copy = commitSetup(null, {
+              ...tune,
+              name: `${tune.name} copy`,
+              evidence: tune.evidence || 'user_entered',
+              engineValues: tune.engineValues ?? null,
+              intelligenceSnapshot: tune.intelligenceSnapshot ?? null,
+            }, Date.now(), uid());
+            setTunes(old => [copy, ...old]);
+          }} /></View>
           <Button title={open ? 'HIDE HISTORY' : 'REVISION HISTORY'} onPress={() => setHistoryTuneId(open ? null : tune.id)} />
           {open ? (tune.revisions || []).length === 0 ? <AppText style={styles.smallMuted}>No earlier revision is stored.</AppText> : (tune.revisions || []).slice().reverse().map(revision => <View key={revision.id} style={styles.stackBlock}>
             <AppText style={styles.smallMuted}>{new Date(revision.savedAt).toLocaleString()} · {revision.reason} · {revision.name}</AppText>

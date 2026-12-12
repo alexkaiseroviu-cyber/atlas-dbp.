@@ -7,7 +7,8 @@
     "aero": true,
     "share_string": true,
     "catalog_lookup": false,
-    "lap_analytics": false
+    "lap_analytics": false,
+    "tuning_intelligence": true
   },
   "evidence": {
     "catalog": "missing"

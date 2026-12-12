@@ -12,9 +12,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* ABI version 2 is purely additive: every version-1 function and struct is unchanged. Hosts that need the
- * version-2 functions should check atlas_engine_abi_version() >= 2 at run time. */
-#define ATLAS_ENGINE_ABI_VERSION 2
+/* ABI version 3 is additive on top of version 2: every version-1 and version-2 function and struct is unchanged.
+ * Hosts that need version-3 recommendation APIs should check atlas_engine_abi_version() >= 3 at run time. */
+#define ATLAS_ENGINE_ABI_VERSION 3
 
 const char* atlas_engine_version(void);
 /* ABI version of the linked library (see ATLAS_ENGINE_ABI_VERSION). */
@@ -64,7 +64,8 @@ const char* atlas_phase2_range_evidence_status(void);
  * Layouts do not depend on pointer size. */
 enum { ATLAS_GAME_FH5 = 0, ATLAS_GAME_FH6 = 1, ATLAS_GAME_FM2023 = 2, ATLAS_GAME_COUNT = 3 };
 enum { ATLAS_FEATURE_GRIP_STREET_TUNE = 0, ATLAS_FEATURE_GEARING = 1, ATLAS_FEATURE_AERO = 2, ATLAS_FEATURE_SHARE_STRING = 3,
-       ATLAS_FEATURE_CATALOG_LOOKUP = 4, ATLAS_FEATURE_LAP_ANALYTICS = 5, ATLAS_FEATURE_COUNT = 6 };
+       ATLAS_FEATURE_CATALOG_LOOKUP = 4, ATLAS_FEATURE_LAP_ANALYTICS = 5, ATLAS_FEATURE_TUNING_INTELLIGENCE = 6,
+       ATLAS_FEATURE_COUNT = 7 };
 enum { ATLAS_EVIDENCE_MISSING = 0, ATLAS_EVIDENCE_UNCONFIRMED_FIXTURE = 1, ATLAS_EVIDENCE_VERIFIED = 2 };
 enum { ATLAS_RANGE_SPRING = 0, ATLAS_RANGE_RIDE_HEIGHT = 1, ATLAS_RANGE_DAMPER = 2, ATLAS_RANGE_ARB = 3, ATLAS_RANGE_CAMBER = 4,
        ATLAS_RANGE_TOE = 5, ATLAS_RANGE_CASTER = 6, ATLAS_RANGE_PRESSURE = 7, ATLAS_RANGE_DIFFERENTIAL = 8,
@@ -150,6 +151,177 @@ int atlas_share_decode(const char* text, size_t length, atlas_share_decoded** ou
  * the full note length. Returns 0 for a NULL handle or an index outside [0, note_count). */
 int atlas_share_decoded_note(const atlas_share_decoded* handle, int index, char* buf, size_t buf_size, size_t* length);
 void atlas_share_decoded_free(atlas_share_decoded* handle);  /* NULL-safe */
+
+/* ======================= ABI version 3 — Tuning Intelligence Engine =====================================
+ * Physical domain analysis + evidence-gated recommendation pipeline. Game-slider recommendations are never
+ * invented: when verified ranges are missing, findings are marked physical_only or evidence_insufficient. */
+enum {
+  ATLAS_DISCIPLINE_ROAD = 0,
+  ATLAS_DISCIPLINE_CIRCUIT = 1,
+  ATLAS_DISCIPLINE_STREET = 2,
+  ATLAS_DISCIPLINE_DRAG = 3,
+  ATLAS_DISCIPLINE_DRIFT = 4,
+  ATLAS_DISCIPLINE_OFF_ROAD = 5,
+  ATLAS_DISCIPLINE_CROSS_COUNTRY = 6,
+  ATLAS_DISCIPLINE_RALLY = 7,
+  ATLAS_DISCIPLINE_SPEED = 8,
+  ATLAS_DISCIPLINE_COUNT = 9
+};
+enum {
+  ATLAS_CONFIDENCE_NONE = 0,
+  ATLAS_CONFIDENCE_LOW = 1,
+  ATLAS_CONFIDENCE_MEDIUM = 2,
+  ATLAS_CONFIDENCE_HIGH = 3
+};
+enum {
+  ATLAS_AVAIL_AVAILABLE = 0,
+  ATLAS_AVAIL_PHYSICAL_ONLY = 1,
+  ATLAS_AVAIL_EVIDENCE_INSUFFICIENT = 2,
+  ATLAS_AVAIL_UNSUPPORTED = 3,
+  ATLAS_AVAIL_INVALID_INPUT = 4,
+  ATLAS_AVAIL_NOT_APPLICABLE = 5
+};
+enum {
+  ATLAS_EVIDENCE_USER_ENTERED = 3,
+  ATLAS_EVIDENCE_UNVERIFIED = 4,
+  ATLAS_EVIDENCE_UNSUPPORTED = 5
+};
+enum {
+  ATLAS_PARAM_PRESSURE_FRONT = 0,
+  ATLAS_PARAM_PRESSURE_REAR = 1,
+  ATLAS_PARAM_SPRING_FRONT = 2,
+  ATLAS_PARAM_SPRING_REAR = 3,
+  ATLAS_PARAM_RIDE_FRONT = 4,
+  ATLAS_PARAM_RIDE_REAR = 5,
+  ATLAS_PARAM_BUMP_FRONT = 6,
+  ATLAS_PARAM_BUMP_REAR = 7,
+  ATLAS_PARAM_REBOUND_FRONT = 8,
+  ATLAS_PARAM_REBOUND_REAR = 9,
+  ATLAS_PARAM_ARB_FRONT = 10,
+  ATLAS_PARAM_ARB_REAR = 11,
+  ATLAS_PARAM_CAMBER_FRONT = 12,
+  ATLAS_PARAM_CAMBER_REAR = 13,
+  ATLAS_PARAM_TOE_FRONT = 14,
+  ATLAS_PARAM_TOE_REAR = 15,
+  ATLAS_PARAM_CASTER = 16,
+  ATLAS_PARAM_DIFF_ACCEL = 17,
+  ATLAS_PARAM_DIFF_DECEL = 18,
+  ATLAS_PARAM_DIFF_CENTER = 19,
+  ATLAS_PARAM_BRAKE_BALANCE = 20,
+  ATLAS_PARAM_BRAKE_PRESSURE = 21,
+  ATLAS_PARAM_FINAL_DRIVE = 22,
+  ATLAS_PARAM_AERO_FRONT = 23,
+  ATLAS_PARAM_AERO_REAR = 24,
+  ATLAS_PARAM_COUNT = 25
+};
+enum {
+  ATLAS_RECOMMEND_SUCCESS = 0,
+  ATLAS_RECOMMEND_PARTIAL = 1,
+  ATLAS_RECOMMEND_UNAVAILABLE = 2,
+  ATLAS_RECOMMEND_ERROR = 3
+};
+enum {
+  ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS = 1
+};
+enum { ATLAS_RECOMMEND_MAX_PARAMS = 32, ATLAS_RECOMMEND_MAX_WARNINGS = 8, ATLAS_RECOMMEND_TEXT = 192, ATLAS_RECOMMEND_SUMMARY = 512 };
+
+int atlas_discipline_count(void);
+const char* atlas_discipline_name(int discipline);
+const char* atlas_confidence_name(int confidence);
+const char* atlas_availability_name(int availability);
+const char* atlas_parameter_name(int parameter_id);
+
+typedef struct atlas_setup_values {
+  int struct_size;
+  double values[21];     /* atlas_phase2_tune field order */
+  int has_value[21];     /* non-zero => values[i] is present */
+  int gear_count;        /* 0 if gearing absent; else 2..8 */
+  double gear_ratios[8];
+  double final_drive;
+  int has_gearing;
+  double aero_front_n;
+  double aero_rear_n;
+  int has_aero;
+  double diff_center;
+  int has_diff_center;
+} atlas_setup_values;
+
+typedef struct atlas_recommend_input {
+  int struct_size;
+  int game;                              /* ATLAS_GAME_* */
+  int discipline;                        /* ATLAS_DISCIPLINE_* */
+  atlas_phase2_vehicle_input vehicle;
+  double cg_height_m;                    /* used only when has_cg_height != 0 */
+  int has_cg_height;
+  double tire_temp_front_c;
+  double tire_temp_rear_c;
+  int has_tire_temps;
+  atlas_setup_values baseline;
+  int has_baseline;
+  double target_speed_kph;
+  int has_target_speed;
+  double redline_rpm;
+  int has_redline;
+  int gear_count;                        /* 0 => default 6 when gearing analysis runs */
+  unsigned int flags;                    /* ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS */
+  int upgrade_compatibility;             /* 0 ok, 1 unknown, 2 verified incompatible */
+  int reserved;
+} atlas_recommend_input;
+
+typedef struct atlas_parameter_result {
+  int parameter_id;
+  double current_value;
+  double proposed_value;
+  int has_current;
+  int has_proposed;
+  int evidence;                          /* ATLAS_EVIDENCE_* including v3 extensions */
+  int confidence;                        /* ATLAS_CONFIDENCE_* */
+  int availability;                      /* ATLAS_AVAIL_* */
+  char unit[32];
+  char explanation[ATLAS_RECOMMEND_TEXT];
+  char expected_effect[ATLAS_RECOMMEND_TEXT];
+  char warning[ATLAS_RECOMMEND_TEXT];
+} atlas_parameter_result;
+
+typedef struct atlas_recommend_result {
+  int struct_size;
+  int status;                            /* ATLAS_RECOMMEND_* */
+  int ranges_verified;
+  int physical_analysis_complete;
+  int parameter_count;
+  atlas_parameter_result parameters[ATLAS_RECOMMEND_MAX_PARAMS];
+  int warning_count;
+  char warnings[ATLAS_RECOMMEND_MAX_WARNINGS][ATLAS_RECOMMEND_TEXT];
+  char summary[ATLAS_RECOMMEND_SUMMARY];
+  char rejection_reason[ATLAS_RECOMMEND_TEXT];
+} atlas_recommend_result;
+
+/* Runs the Phase 5 recommendation pipeline. Returns 1 when a result struct was filled (including
+ * Partial/Unavailable statuses), 0 only for hard errors (null args / exception). On hard error,
+ * *out is zeroed when non-NULL. */
+int atlas_recommend_tune(const atlas_recommend_input* in, atlas_recommend_result* out, char* error, size_t error_size);
+
+typedef struct atlas_gearing_analysis {
+  int struct_size;
+  int gear_count;
+  double final_drive;
+  double predicted_top_speed_kph;
+  double ratios[8];
+  double overall[8];
+  double speed_at_redline_kph[8];
+  double rpm_at_target_speed[8];
+  double spacing_ratio[7];
+  double mean_spacing;
+  double spacing_spread;
+  int traction_warning;
+  int power_band_warning;
+  char notes[ATLAS_RECOMMEND_SUMMARY];
+} atlas_gearing_analysis;
+
+/* Extended kinematic gearing analysis. Uses the existing gearing solver for ratio proposals, then
+ * derives overall ratios, speed-per-gear, RPM windows, and spacing metrics. */
+int atlas_gearing_analyze(int game, const atlas_gearing_input* in, atlas_gearing_analysis* out, char* error, size_t error_size);
+
 #ifdef __cplusplus
 }
 #endif
