@@ -17,6 +17,7 @@ import {
   profileErrors, restoreSetupRevision, setupMatches, toggleSelection, upgradeCategoriesFor, vehicleMatches,
   verifiedSolutionAllowed, workspaceExport, type StoredTune, type TuneValues, type WorkspaceScreen,
 } from './src/workspace';
+import { isProductionRangeVerified } from './src/tuningRanges';
 
 type Game = (typeof SUPPORTED_GAMES)[number] | 'Unknown';
 type Drivetrain = 'AWD' | 'RWD' | 'FWD' | 'Unknown';
@@ -673,8 +674,9 @@ export default function App() {
           <AppText style={styles.smallMuted}>{engineCapabilities?.available ? `Runtime ${engineCapabilities.engineVersion || 'version unread'} · ABI ${engineCapabilities.abiVersion ?? '—'} · source contract ${ENGINE_SOURCE_VERSION}` : engineCapabilities?.error || 'Checking the local module…'}</AppText>
           <AppText style={styles.smallMuted}>Grip-Street feature: {engineCapabilities?.features?.grip_street_tune ? 'reported' : 'not reported'} · Verified ranges: {engineCapabilities?.rangesVerified ? 'yes' : 'no'} · Catalog lookup: {engineCapabilities?.features?.catalog_lookup ? 'reported' : 'not in this ABI'} · Catalog evidence: {engineCapabilities?.catalogEvidence === 2 ? 'verified' : engineCapabilities?.catalogEvidence === 1 ? 'unconfirmed fixture' : 'missing'} · Count: {engineCapabilities?.catalogCount ?? '—'}</AppText>
           <AppText style={styles.smallMuted}>Gearing and aero are implemented in the library with unsupported calibration constants, so this workstation does not present their output. Lap analytics is not in the ABI.</AppText>
-          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · Range evidence is not verified, so a production recommendation is not available. Fixture composer output, if you request it, is labeled and is not written into your values.</Notice> : <Notice>Verified-range composition is allowed for this game. Output is engine data, separate from values you type.</Notice>}
-          <Button title={engineBusy ? 'CALCULATING…' : 'RUN VERIFIED-RANGE COMPOSITION'} variant="primary" disabled={engineBusy} onPress={() => runEngine(true)} />
+          {!verifiedAllowed ? <Notice>VERIFIED SOLUTION WITHHELD · No production-verified ranges exist for this game. Composition is refused by the engine. Fixture output is available for integration testing only and is never written into your values.</Notice> : <Notice>Verified-range composition is allowed. Output is engine data, separate from values you type.</Notice>}
+          <AppText style={styles.smallMuted}>Production range guard: {isProductionRangeVerified('FH5', 'tire_pressure') || isProductionRangeVerified('FH6', 'tire_pressure') || isProductionRangeVerified('FM2023', 'tire_pressure') ? 'some ranges verified' : 'no verified ranges loaded'}</AppText>
+          <Button title={engineBusy ? 'CALCULATING…' : 'RUN VERIFIED-RANGE COMPOSITION'} variant="primary" disabled={engineBusy || !verifiedAllowed} onPress={() => runEngine(true)} />
           <Button title="EXERCISE FIXTURE COMPOSER" disabled={engineBusy || !engineCapabilities?.available} onPress={() => runEngine(false)} />
           {engineSolution ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>{engineMode === 'fixture' ? 'Fixture composer output' : 'Verified-range request'}</AppText>
