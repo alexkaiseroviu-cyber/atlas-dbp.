@@ -129,12 +129,12 @@ export function importVehicleCatalog(current: VehicleCatalog, rawRecords: unknow
   }
   const sourceMap = new Map(incomingSources.map(source => [source.id,source]));
   rawRecords.forEach((raw,index) => {
-    const result = validateVehicleCatalogRecord(raw,[...sourceMap.values()],index);
+    const result = validateVehicleCatalogRecord(raw,[...mergedSources.values()],index);
     issues.push(...result.issues);
     if (!result.valid || !result.record) { rejected.push(index); if (result.missingFields.length) missingFields.push({ index, fields:result.missingFields }); return; }
     const record = result.record;
     const identity = identityKey(record);
-    const existing = current.records.find(item => identityKey(item) === identity);
+    const existing = current.records.find(item => identityKey(item) === identity) || accepted.find(item => identityKey(item) === identity);
     if (existing) { duplicateCandidates.push({ index, existingId:existing.id, candidateId:record.id }); reviewRequired.push(index); return; }
     if (record.recordStatus === 'CONFLICTED' || record.conflicts.length > 0) { conflicts.push({ index, vehicleId:record.id, fields:record.conflicts.map(item => item.field) }); reviewRequired.push(index); return; }
     accepted.push(record);
