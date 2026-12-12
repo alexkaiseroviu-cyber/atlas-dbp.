@@ -307,20 +307,6 @@ export default function App() {
         const restored = await restoreWorkspace(AsyncStorage);
         if (!alive) return;
         const data = restored.workspace;
-        const savedCatalog = await AsyncStorage.getItem(VEHICLE_CATALOG_STORAGE_KEY);
-        if (savedCatalog) {
-          try {
-            const parsedCatalog: unknown = JSON.parse(savedCatalog);
-            if (parsedCatalog && typeof parsedCatalog === 'object' && !Array.isArray(parsedCatalog)) {
-              const candidate = parsedCatalog as Partial<VehicleCatalog>;
-              if (candidate.schemaVersion === 1 && Array.isArray(candidate.records) && Array.isArray(candidate.sources)) {
-                const validated = importVehicleCatalog(EMPTY_VEHICLE_CATALOG, candidate.records, candidate.sources);
-                if (validated.committed) setVehicleCatalog(validated.catalog);
-                else setRecoveryMessage('The saved vehicle catalog failed validation and was not loaded. Original catalog data remains unchanged.');
-              } else setRecoveryMessage('The saved vehicle catalog has an unsupported schema and was not loaded.');
-            }
-          } catch { setRecoveryMessage('The saved vehicle catalog could not be parsed and was not loaded.'); }
-        }
         setPersistenceWritable(restored.status !== 'recovered');
         setVehicles(migrateVehicles(data.vehicles));
         setTunes(migrateTunes(data.tunes));
@@ -332,7 +318,7 @@ export default function App() {
         if (data.recovery.length) setRecoveryMessage(data.recovery.join(' '));
       } catch (error) {
         setRecoveryMessage(`Local workspace could not be read: ${error instanceof Error ? error.message : 'storage error'}. No records were invented.`);
-      } finally { if (alive) { setCatalogLoaded(true); setLoaded(true); } }
+      } finally { if (alive) setLoaded(true); }
     })();
     return () => { alive = false; };
   }, []);
@@ -341,6 +327,35 @@ export default function App() {
     saveWorkspace(AsyncStorage, { version: 3, vehicles, tunes, sessions, preferences, selectedVehicleId: selectedVehicleId || null, recovery: [] })
       .catch(error => Alert.alert('Storage warning', `The latest local changes could not be saved: ${error instanceof Error ? error.message : 'unknown storage error'}`));
   }, [loaded, persistenceWritable, vehicles, tunes, sessions, preferences, selectedVehicleId]);
+
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(VEHICLE_CATALOG_STORAGE_KEY).then(savedCatalog => {
+      if (!alive || !savedCatalog) return;
+      try {
+        const parsedCatalog: unknown = JSON.parse(savedCatalog);
+        if (!parsedCatalog || typeof parsedCatalog !== 'object' || Array.isArray(parsedCatalog)) {
+          setRecoveryMessage('The saved vehicle catalog has an invalid document shape and was not loaded.');
+          return;
+        }
+        const candidate = parsedCatalog as Partial<VehicleCatalog>;
+        if (candidate.schemaVersion !== 1 || !Array.isArray(candidate.records) || !Array.isArray(candidate.sources)) {
+          setRecoveryMessage('The saved vehicle catalog has an unsupported schema and was not loaded.');
+          return;
+        }
+        const validated = importVehicleCatalog(EMPTY_VEHICLE_CATALOG, candidate.records, candidate.sources);
+        if (validated.committed) setVehicleCatalog(validated.catalog);
+        else setRecoveryMessage('The saved vehicle catalog failed validation and was not loaded. Existing catalog data was not overwritten.');
+      } catch {
+        setRecoveryMessage('The saved vehicle catalog could not be parsed and was not loaded.');
+      }
+    }).catch(() => {
+      if (alive) setRecoveryMessage('The saved vehicle catalog could not be read from local storage.');
+    }).finally(() => {
+      if (alive) setCatalogLoaded(true);
+    });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     if (!catalogLoaded) return;
