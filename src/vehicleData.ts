@@ -3,7 +3,7 @@
  * Supports verified, user-entered, imported, and unverified records.
  * Does not fabricate specifications. Missing authoritative data is explicitly marked.
  */
-import { EvidenceStatus, Evidence, missing } from './domain';
+import { missing, type Evidence, type EvidenceStatus } from './domain.ts';
 
 export type GameId = 'FH5' | 'FH6' | 'FM2023';
 
@@ -44,7 +44,14 @@ export type VehicleRecord = {
   updatedAt: number;
 };
 
-export function createUserVehicle(partial: Partial<VehicleRecord> & { gameId: GameId; manufacturer: string; model: string }): VehicleRecord {
+export type CreateUserVehicleInput =
+  Omit<Partial<VehicleRecord>, 'gameId' | 'manufacturer' | 'model'> & {
+    gameId: GameId;
+    manufacturer: string;
+    model: string;
+  };
+
+export function createUserVehicle(partial: CreateUserVehicleInput): VehicleRecord {
   const now = Date.now();
   return {
     id: partial.id || `user-${now}-${Math.random().toString(36).slice(2, 8)}`,
