@@ -3,7 +3,7 @@
 ## Import identity
 
 - Package: `ATLAS-D.B.P Engine`
-- Engine version: `0.8.0-tuning-intelligence-abi3`
+- Engine version: `0.9.0-engineering-abi4`
 - Source commit: evolved in-repo (Phase 5 Tuning Intelligence)
 - Public ABI: C ABI v3 (`include/atlas_engine.h`; v1/v2 preserved)
 - Language: C++17 implementation; C11-compatible public header

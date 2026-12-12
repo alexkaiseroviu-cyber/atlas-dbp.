@@ -58,7 +58,7 @@ class AtlasDBPEngineModule : Module() {
             (args["targetSpeedKph"] as? Number)?.toDouble() ?: 0.0,
             if (args["redlineRpm"] is Number) 1 else 0,
             (args["redlineRpm"] as? Number)?.toDouble() ?: 0.0,
-            (args["gearCount"] as? Number)?.toInt() ?: 6,
+            (args["gearCount"] as? Number)?.toInt() ?: 0,
             (args["upgradeCompatibility"] as? Number)?.toInt() ?: 0,
             if ((args["requireVerifiedSliders"] as? Boolean) == true) 1 else 0,
             hasBaseline,
@@ -68,6 +68,14 @@ class AtlasDBPEngineModule : Module() {
         )
       } catch (error: Throwable) {
         mapOf("success" to false, "status" to 3, "error" to "Native recommendation failed: ${error.message ?: "library load or JNI failure"}")
+      }
+    }
+
+    AsyncFunction("engineeringEval") { op: Int, values: List<Double>, states: List<Int> ->
+      try {
+        parseObject(AtlasEngineNative.nativeEngineeringEval(op, values.toDoubleArray(), states.toIntArray()))
+      } catch (error: Throwable) {
+        mapOf("ok" to false, "error" to "Native engineering evaluation failed: ${error.message ?: "library load or JNI failure"}")
       }
     }
 

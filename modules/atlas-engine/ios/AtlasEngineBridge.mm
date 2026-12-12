@@ -166,7 +166,7 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
     in.has_redline = 1;
     in.redline_rpm = [args[@"redlineRpm"] doubleValue];
   }
-  in.gear_count = args[@"gearCount"] != nil && args[@"gearCount"] != [NSNull null] ? [args[@"gearCount"] intValue] : 6;
+  in.gear_count = args[@"gearCount"] != nil && args[@"gearCount"] != [NSNull null] ? [args[@"gearCount"] intValue] : 0;
   in.upgrade_compatibility = args[@"upgradeCompatibility"] != nil ? [args[@"upgradeCompatibility"] intValue] : 0;
   in.flags = [args[@"requireVerifiedSliders"] boolValue] ? (unsigned int)ATLAS_RECOMMEND_REQUIRE_VERIFIED_SLIDERS : 0u;
   NSArray *baselineValues = [args[@"baselineValues"] isKindOfClass:[NSArray class]] ? args[@"baselineValues"] : nil;
@@ -276,6 +276,51 @@ static NSArray<NSNumber *> *AtlasDoubleArray(const double *values, int count) {
     @"tractionWarning": @(out.traction_warning != 0),
     @"powerBandWarning": @(out.power_band_warning != 0),
     @"notes": AtlasCString(out.notes)
+  };
+}
+
++ (NSDictionary<NSString *, id> *)engineeringEvalOp:(NSInteger)op
+                                             values:(NSArray<NSNumber *> *)values
+                                             states:(NSArray<NSNumber *> *)states {
+  if (atlas_engine_abi_version() < 4) {
+    return @{ @"ok": @NO, @"error": @"Engine ABI v4 is required for engineering evaluation." };
+  }
+  if (values.count != states.count || values.count > ATLAS_ENG_VALUE_CAP) {
+    return @{ @"ok": @NO, @"error": @"Engineering values and provenance states must be the same length." };
+  }
+  atlas_eng_request in = {};
+  in.struct_size = (int)sizeof(in);
+  in.op = (int)op;
+  in.n_values = (int)values.count;
+  for (NSUInteger i = 0; i < values.count; ++i) {
+    in.values[i] = values[i].doubleValue;
+    in.states[i] = states[i].intValue;
+  }
+  atlas_eng_result out = {};
+  out.struct_size = (int)sizeof(out);
+  char error[192] = {0};
+  if (!atlas_engineering_eval(&in, &out, error, sizeof(error))) {
+    return @{ @"ok": @NO, @"error": AtlasCString(error[0] ? error : out.error) };
+  }
+  NSMutableArray *numbers = [NSMutableArray array];
+  NSMutableArray *present = [NSMutableArray array];
+  NSMutableArray *evidence = [NSMutableArray array];
+  const int count = out.n_out > ATLAS_ENG_OUT_CAP ? ATLAS_ENG_OUT_CAP : out.n_out;
+  for (int i = 0; i < count; ++i) {
+    [numbers addObject:@(out.values_out[i])];
+    [present addObject:@(out.present[i])];
+    [evidence addObject:@(out.evidence[i])];
+  }
+  return @{
+    @"ok": @(out.ok != 0),
+    @"classification": @(out.classification),
+    @"modelVersion": AtlasCString(out.model_version),
+    @"explanation": AtlasCString(out.explanation),
+    @"limitations": AtlasCString(out.limitations),
+    @"error": AtlasCString(out.error),
+    @"values": numbers,
+    @"present": present,
+    @"evidence": evidence
   };
 }
 

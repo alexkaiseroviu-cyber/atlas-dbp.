@@ -110,8 +110,7 @@ bool analyze_tire_pressure(const DomainContext& ctx, std::vector<DomainFinding>&
     error = "invalid tire-pressure load inputs";
     return false;
   }
-  // Physical load index (N/m): corner weight / track. Not a game pressure unit and not a
-  // dimensionally mapped cold-pressure recommendation.
+  // Corner weight divided by track (N/m). This is not a tire load index and not contact pressure.
   const double front_load_index = wf / track;
   const double rear_load_index = wr / track;
   if (!std::isfinite(front_load_index) || !std::isfinite(rear_load_index)) {
@@ -127,17 +126,17 @@ bool analyze_tire_pressure(const DomainContext& ctx, std::vector<DomainFinding>&
 
   // Diagnostic load indices only — never proposed as tire-pressure slider values.
   auto front = finding(ParameterId::PressureFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
-                       "N/m_load_index",
-                       ("Front corner load index = W_corner/track = " + std::to_string(front_load_index)
-                        + " N/m. Diagnostic only; not a cold-pressure or Forza slider recommendation.").c_str(),
+                       "N/m",
+                       ("Front corner weight / track = " + std::to_string(front_load_index)
+                        + " N/m. Not a tire load index, not contact pressure, and not a Forza pressure slider.").c_str(),
                        "Higher front load relative to rear tends to increase front contact demand; pressure targets need verified ranges.",
                        "No verified game pressure min/max/increment. Load index is not proposed as a pressure setting.");
   if (ctx.has_baseline) set_current(front, ctx.baseline, 15);
 
   auto rear = finding(ParameterId::PressureRear, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
-                      "N/m_load_index",
-                      ("Rear corner load index = W_corner/track = " + std::to_string(rear_load_index)
-                       + " N/m. Diagnostic only; not a cold-pressure or Forza slider recommendation.").c_str(),
+                      "N/m",
+                      ("Rear corner weight / track = " + std::to_string(rear_load_index)
+                       + " N/m. Not a tire load index, not contact pressure, and not a Forza pressure slider.").c_str(),
                       "Rear load share informs cold-pressure balance once a verified pressure scale exists.",
                       "No verified game pressure min/max/increment. Load index is not proposed as a pressure setting.");
   if (ctx.has_baseline) set_current(rear, ctx.baseline, 16);
@@ -276,8 +275,10 @@ bool analyze_gearing(const DomainContext& ctx, std::vector<DomainFinding>& out, 
     return true;
   }
   int gears = 6;
+  bool used_v3_gear_default = false;
   if (ctx.requested_gear_count == 0) {
-    gears = 6;  // documented default
+    gears = 6;  // documented ABI v3 compatibility default; labeled on the finding, not silent
+    used_v3_gear_default = true;
   } else if (ctx.requested_gear_count >= 2 && ctx.requested_gear_count <= 8) {
     gears = ctx.requested_gear_count;
   } else {
@@ -301,6 +302,9 @@ bool analyze_gearing(const DomainContext& ctx, std::vector<DomainFinding>& out, 
 
   // Do not propose unsupported legacy final-drive constants as tune values.
   std::string expl = analysis.notes;
+  if (used_v3_gear_default) {
+    expl += " ABI v3 compatibility: gear_count 0 was treated as 6 gears. That default is not a measured transmission. ABI v4 gearing rejects a missing gear count.";
+  }
   expl += " Mean spacing=";
   expl += std::to_string(analysis.mean_spacing);
   expl += "; predicted top speed (kinematic/legacy mix)=";
@@ -368,12 +372,19 @@ bool analyze_alignment(const DomainContext& ctx, std::vector<DomainFinding>& out
 bool analyze_arb(const DomainContext& ctx, std::vector<DomainFinding>& out, std::string& error) {
   error.clear();
   double kf = 0.0, kr = 0.0;
-  // Relative spring contribution only. Do not invent game ARB slider values or silently convert
-  // unverified fixture numbers into SI spring rates for recommendation purposes.
-  const double spring_f = (ctx.has_baseline && ctx.baseline.has_value[0] && std::isfinite(ctx.baseline.values[0]) && ctx.baseline.values[0] > 0.0)
-                            ? ctx.baseline.values[0] : 1.0;
-  const double spring_r = (ctx.has_baseline && ctx.baseline.has_value[1] && std::isfinite(ctx.baseline.values[1]) && ctx.baseline.values[1] > 0.0)
-                            ? ctx.baseline.values[1] : 1.0;
+  // Relative spring contribution only. Do not invent game ARB slider values, and do not substitute
+  // a unit spring rate when the caller did not supply both spring magnitudes.
+  const bool has_sf = ctx.has_baseline && ctx.baseline.has_value[0] && std::isfinite(ctx.baseline.values[0]) && ctx.baseline.values[0] > 0.0;
+  const bool has_sr = ctx.has_baseline && ctx.baseline.has_value[1] && std::isfinite(ctx.baseline.values[1]) && ctx.baseline.values[1] > 0.0;
+  if (!has_sf || !has_sr) {
+    const char* msg = "Front and rear spring magnitudes were not both supplied, so roll-stiffness share was not computed.";
+    const char* warn = "A unit spring rate was not substituted, and a game ARB slider was not inferred.";
+    out.push_back(finding(ParameterId::ArbFront, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    out.push_back(finding(ParameterId::ArbRear, Availability::EvidenceInsufficient, EvidenceKind::Missing, Confidence::None, "", msg, "", warn));
+    return true;
+  }
+  const double spring_f = ctx.baseline.values[0];
+  const double spring_r = ctx.baseline.values[1];
   // Use values as-entered for relative roll-stiffness share. Absolute N·m/rad requires verified SI rates.
   if (!atlas::m2::spring_roll_stiffness_nm_per_rad(spring_f, ctx.chassis.track_m, kf, error)) return false;
   if (!atlas::m2::spring_roll_stiffness_nm_per_rad(spring_r, ctx.chassis.track_m, kr, error)) return false;
@@ -446,7 +457,7 @@ bool analyze_springs_ride(const DomainContext& ctx, std::vector<DomainFinding>& 
   auto sf = finding(ParameterId::SpringFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                     "N/m",
                     ("Front spring rate k=m(2πf)² with heuristic f=" + std::to_string(hz_f)
-                     + " Hz and equal L/R sprung corner mass, motion ratio=1 (no unsprung mass).").c_str(),
+                     + " Hz, equal L/R sprung corner mass, and an assumed motion ratio of 1. That motion ratio was not measured.").c_str(),
                     "Higher front rate → less pitch/roll compliance at the front; may increase understeer if rear is softer.",
                     "Target frequencies are engineering heuristics, not verified Forza spring units.");
   sf.has_proposed = true;
@@ -590,7 +601,7 @@ bool analyze_aero(const DomainContext& ctx, std::vector<DomainFinding>& out, std
   auto front = finding(ParameterId::AeroFront, Availability::PhysicalOnly, EvidenceKind::Unverified, Confidence::Low,
                        "Pa",
                        ("Dynamic pressure q=½ρv² ≈ " + std::to_string(q)
-                        + " Pa at target speed (ρ=1.225). Downforce needs validated Cl·A — not invented here.").c_str(),
+                        + " Pa. Air density 1.225 kg/m³ is the ISO 2533 sea-level reference used only because density was not an input; it is not a measured ambient density. Downforce needs a supplied coefficient and area.").c_str(),
                        "Aero load grows with speed squared. Front/rear aero balance shifts high-speed handling.",
                        "No validated Cl or frontal area. Dynamic pressure is diagnostic only and is not proposed as a wing/aero slider.");
   auto rear = front;

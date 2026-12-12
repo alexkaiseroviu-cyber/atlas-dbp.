@@ -13,7 +13,7 @@ NUL-terminated message, truncated to `error_size - 1` bytes. Output structs are 
 ### Version 1 (unchanged signatures and layouts)
 | Function | Notes |
 |---|---|
-| `const char* atlas_engine_version(void)` | `0.8.0-tuning-intelligence-abi3` |
+| `const char* atlas_engine_version(void)` | `0.9.0-engineering-abi4` |
 | `int atlas_engine_catalog_count(void)` | vehicles in the embedded catalog, `-1` if it cannot be loaded; currently `0` |
 | `int atlas_phase2_compose_grip_street(in, out, error, error_size)` | FH5 fixture ranges only; limits below |
 | `const char* atlas_phase2_range_evidence_status(void)` | `"unconfirmed_fixture_only"` |

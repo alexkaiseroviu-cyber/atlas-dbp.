@@ -92,6 +92,19 @@ type NativeEngineModule = {
   composeGripStreet(game: EngineGameId, input: Record<string, number>, requireVerifiedRanges: boolean): Promise<EngineSolution> | EngineSolution;
   recommendTune?(args: RecommendTuneArgs): Promise<RecommendResult> | RecommendResult;
   analyzeGearing?(game: EngineGameId, input: Record<string, number>): Promise<GearingAnalysisResult> | GearingAnalysisResult;
+  engineeringEval?(op: number, values: number[], states: number[]): Promise<EngineeringEvalResult> | EngineeringEvalResult;
+};
+
+export type EngineeringEvalResult = {
+  ok: boolean;
+  error?: string;
+  classification?: number;
+  modelVersion?: string;
+  explanation?: string;
+  limitations?: string;
+  values?: number[];
+  present?: number[];
+  evidence?: number[];
 };
 
 let nativeModule: NativeEngineModule | null | undefined;
@@ -123,6 +136,15 @@ export async function recommendTune(args: RecommendTuneArgs): Promise<RecommendR
   if (!module.recommendTune) return { success: false, error: 'Native engine build does not expose recommendTune (ABI v3 required).' };
   try { return await module.recommendTune(args); }
   catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Native recommendation failed.' }; }
+}
+
+export async function engineeringEval(op: number, values: number[], states: number[]): Promise<EngineeringEvalResult> {
+  const module = native();
+  if (!module || !module.engineeringEval) {
+    return { ok: false, error: 'Native engine module is unavailable. Use an ATLAS development build, not Expo Go.' };
+  }
+  try { return await module.engineeringEval(op, values, states); }
+  catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Native engineering evaluation failed.' }; }
 }
 
 export async function analyzeGearing(game: EngineGameId, input: Record<string, number>): Promise<GearingAnalysisResult> {

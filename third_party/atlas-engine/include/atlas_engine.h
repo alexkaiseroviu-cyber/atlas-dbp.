@@ -12,9 +12,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* ABI version 3 is additive on top of version 2: every version-1 and version-2 function and struct is unchanged.
- * Hosts that need version-3 recommendation APIs should check atlas_engine_abi_version() >= 3 at run time. */
-#define ATLAS_ENGINE_ABI_VERSION 3
+/* ABI version 4 is additive. Every version-1, version-2, and version-3 function and struct is unchanged.
+ * Hosts select features with atlas_engine_abi_version() >= 2, >= 3, or >= 4 at run time. */
+#define ATLAS_ENGINE_ABI_VERSION 4
 
 const char* atlas_engine_version(void);
 /* ABI version of the linked library (see ATLAS_ENGINE_ABI_VERSION). */
@@ -319,8 +319,95 @@ typedef struct atlas_gearing_analysis {
 } atlas_gearing_analysis;
 
 /* Extended kinematic gearing analysis. Uses the existing gearing solver for ratio proposals, then
- * derives overall ratios, speed-per-gear, RPM windows, and spacing metrics. */
+ * derives overall ratios, speed-per-gear, RPM windows, and spacing metrics.
+ * Ratio proposals from this call remain the legacy heuristic synthesizer. They are not a validated
+ * optimum. Supply real ratios to atlas_engineering_eval (ATLAS_ENG_GEARING_KINEMATICS). */
 int atlas_gearing_analyze(int game, const atlas_gearing_input* in, atlas_gearing_analysis* out, char* error, size_t error_size);
+
+/* ======================= ABI version 4 — engineering model ==============================================
+ * Packed evaluation. The host fills `values` and per-slot provenance `states`. The library never
+ * invents a missing coefficient. `ok` is 1 when the request was interpreted, including partial
+ * results; 0 is reserved for null arguments, a bad struct_size, or an unknown op.
+ *
+ * Provenance states:
+ *   0 verified, 1 user_entered, 2 measured, 3 estimated, 4 unverified,
+ *   5 missing, 6 unsupported, 7 conflicted.
+ * Classification:
+ *   0 verified_game (not produced by these physical ops),
+ *   1 calibrated_game (not produced here),
+ *   2 physical_analysis, 3 engineering_heuristic, 4 insufficient,
+ *   5 unsupported, 6 not_applicable, 7 invalid_input.
+ *
+ * Slot layouts are part of the ABI. See docs/ENGINEERING-CORE.md. */
+enum {
+  ATLAS_PROVENANCE_VERIFIED = 0,
+  ATLAS_PROVENANCE_USER_ENTERED = 1,
+  ATLAS_PROVENANCE_MEASURED = 2,
+  ATLAS_PROVENANCE_ESTIMATED = 3,
+  ATLAS_PROVENANCE_UNVERIFIED = 4,
+  ATLAS_PROVENANCE_MISSING = 5,
+  ATLAS_PROVENANCE_UNSUPPORTED = 6,
+  ATLAS_PROVENANCE_CONFLICTED = 7
+};
+enum {
+  ATLAS_CLASS_VERIFIED_GAME = 0,
+  ATLAS_CLASS_CALIBRATED_GAME = 1,
+  ATLAS_CLASS_PHYSICAL_ANALYSIS = 2,
+  ATLAS_CLASS_ENGINEERING_HEURISTIC = 3,
+  ATLAS_CLASS_INSUFFICIENT = 4,
+  ATLAS_CLASS_UNSUPPORTED = 5,
+  ATLAS_CLASS_NOT_APPLICABLE = 6,
+  ATLAS_CLASS_INVALID_INPUT = 7
+};
+enum {
+  ATLAS_ENG_DYNAMIC_PRESSURE = 1,
+  ATLAS_ENG_AERO_FORCE = 2,
+  ATLAS_ENG_TIRE = 3,
+  ATLAS_ENG_SUSPENSION = 4,
+  ATLAS_ENG_LONGITUDINAL_TRANSFER = 5,
+  ATLAS_ENG_LATERAL_TRANSFER = 6,
+  ATLAS_ENG_WHEEL_FORCE = 7,
+  ATLAS_ENG_GEARING_KINEMATICS = 8,
+  ATLAS_ENG_BICYCLE_SIM = 9,
+  ATLAS_ENG_DOUBLE_TRACK_SIM = 10,
+  ATLAS_ENG_LONGITUDINAL_SIM = 11,
+  ATLAS_ENG_PARETO = 12,
+  ATLAS_ENG_CALIBRATE = 13,
+  ATLAS_ENG_OPTIMIZE_GEARS = 14
+};
+enum { ATLAS_ENG_VALUE_CAP = 48, ATLAS_ENG_OUT_CAP = 24 };
+
+typedef struct atlas_eng_request {
+  int struct_size;
+  int op;
+  int n_values;
+  double values[ATLAS_ENG_VALUE_CAP];
+  int states[ATLAS_ENG_VALUE_CAP];
+} atlas_eng_request;
+
+typedef struct atlas_eng_result {
+  int struct_size;
+  int ok;
+  int classification;
+  int n_out;
+  double values_out[ATLAS_ENG_OUT_CAP];
+  int present[ATLAS_ENG_OUT_CAP];
+  int evidence[ATLAS_ENG_OUT_CAP];
+  char model_version[32];
+  char explanation[320];
+  char limitations[320];
+  char error[192];
+} atlas_eng_result;
+
+int atlas_engineering_eval(const atlas_eng_request* in, atlas_eng_result* out, char* error, size_t error_size);
+/* Migrate a v1/v2 vehicle input into an ATLAS-ENG1 document. Known fields are user_entered.
+ * The single track width is copied to both axles and marked estimated. CG height is missing.
+ * No specification is invented. */
+int atlas_vehicle_migrate_phase2(const atlas_phase2_vehicle_input* in, char* out, size_t out_size, size_t* needed,
+                                 char* error, size_t error_size);
+/* Parse an ATLAS-ENG1 document and write its canonical form. Duplicate keys become conflicted. */
+int atlas_vehicle_document_check(const char* text, size_t length, char* report, size_t report_size,
+                                 char* error, size_t error_size);
 
 #ifdef __cplusplus
 }

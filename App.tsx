@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composeGripStreet, getEngineCapabilities, type EngineCapabilities, type EngineGameId, type EngineSolution } from 'expo-atlas-engine';
+import { evaluateDynamicPressure } from './src/engineeringClient';
 import {
   ENGINE_DISCIPLINES, mapUiDisciplineToEngine, validateEngineDisciplineId, requestTuningIntelligence,
   compareIntelligenceParameters, buildIntelligenceSnapshot, engineValuesFromSnapshot,
@@ -314,6 +315,8 @@ export default function App() {
   const [targetSpeedInput, setTargetSpeedInput] = useState('');
   const [redlineInput, setRedlineInput] = useState('');
   const [gearCountInput, setGearCountInput] = useState('');
+  const [airDensityInput, setAirDensityInput] = useState('');
+  const [engineeringText, setEngineeringText] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -634,7 +637,7 @@ export default function App() {
     if (targetSpeedInput.trim() && !Number.isFinite(speed)) { Alert.alert('Invalid target speed', 'Target speed must be a finite number in kph, or left blank.'); return; }
     if (redlineInput.trim() && !Number.isFinite(redline)) { Alert.alert('Invalid redline', 'Redline must be a finite RPM value, or left blank.'); return; }
     if (gearCountInput.trim() && (!Number.isInteger(gears) || (gears !== 0 && (gears! < 2 || gears! > 8)))) {
-      Alert.alert('Invalid gear count', 'Gear count must be blank (engine default 6), 0, or an integer from 2 to 8.');
+      Alert.alert('Invalid gear count', 'Gear count must be blank when unknown, or an integer from 2 to 8. Blank is not stored as 6 gears.');
       return;
     }
     try {
@@ -673,6 +676,20 @@ export default function App() {
       intelligenceBusyRef.current = false;
       setIntelligenceBusy(false);
     }
+  };
+  const runDynamicPressure = async () => {
+    const density = airDensityInput.trim() ? Number(airDensityInput) : null;
+    const speedKph = targetSpeedInput.trim() ? Number(targetSpeedInput) : null;
+    if (airDensityInput.trim() && !Number.isFinite(density)) { Alert.alert('Invalid air density', 'Enter a finite density in kg/m³ or leave it blank.'); return; }
+    if (targetSpeedInput.trim() && !Number.isFinite(speedKph)) { Alert.alert('Invalid target speed', 'Enter a finite speed in kph or leave it blank.'); return; }
+    const speedMps = speedKph == null ? null : speedKph * (1000 / 3600);
+    const result = await evaluateDynamicPressure(density, speedMps);
+    if (!result.ok) {
+      setEngineeringText(result.error || 'Engineering evaluation is unavailable in this runtime.');
+      return;
+    }
+    const value = result.present?.[0] === 1 && typeof result.values?.[0] === 'number' ? `${result.values[0]} Pa` : 'not computed';
+    setEngineeringText(`Dynamic pressure: ${value}. ${result.explanation || ''} ${result.limitations || ''}`.trim());
   };
   const buildProvisionalInput = () => {
     if (!hasVehicle || vehicle.physicalInputSource !== 'user-entered' || !vehicle.physicalInputUnits) return null;
@@ -1063,8 +1080,12 @@ export default function App() {
           <TextInput accessibilityLabel="Target speed kph" value={targetSpeedInput} onChangeText={setTargetSpeedInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
           <Label>Optional redline (rpm) · user-entered assumption</Label>
           <TextInput accessibilityLabel="Redline rpm" value={redlineInput} onChangeText={setRedlineInput} placeholder="leave blank if unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
-          <Label>Optional gear count · blank uses engine default (6); enter 0–8 explicitly if known</Label>
-          <TextInput accessibilityLabel="Gear count" value={gearCountInput} onChangeText={setGearCountInput} placeholder="leave blank for engine default" placeholderTextColor={palette.muted} keyboardType="number-pad" style={styles.input} />
+          <Label>Optional gear count · blank is not a measurement. ABI v3 labels a compatibility default of 6; ABI v4 gearing refuses a missing count.</Label>
+          <TextInput accessibilityLabel="Gear count" value={gearCountInput} onChangeText={setGearCountInput} placeholder="leave blank if the gearbox is unknown" placeholderTextColor={palette.muted} keyboardType="number-pad" style={styles.input} />
+          <Label>Optional air density (kg/m³) · blank stays missing. The engine does not substitute 1.225.</Label>
+          <TextInput accessibilityLabel="Air density" value={airDensityInput} onChangeText={setAirDensityInput} placeholder="leave blank if ambient density is unknown" placeholderTextColor={palette.muted} keyboardType="decimal-pad" style={styles.input} />
+          <Button title="EVALUATE DYNAMIC PRESSURE" onPress={runDynamicPressure} />
+          {engineeringText ? <Notice>{engineeringText}</Notice> : null}
           <Button title={intelligenceBusy ? 'ANALYZING…' : 'REQUEST RECOMMENDATIONS'} variant="primary" disabled={intelligenceBusy} onPress={runTuningIntelligence} />
           {intelligence ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>Status: {intelligence.status} · classification: {intelligence.classification}</AppText>

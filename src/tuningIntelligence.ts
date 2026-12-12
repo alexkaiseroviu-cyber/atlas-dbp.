@@ -537,7 +537,7 @@ export async function requestTuningIntelligence(request: IntelligenceRequest): P
       tireTempRearC: request.tireTempRearC ?? null,
       targetSpeedKph: request.targetSpeedKph ?? null,
       redlineRpm: request.redlineRpm ?? null,
-      gearCount: request.gearCount ?? 6,
+      gearCount: request.gearCount ?? 0,
       upgradeCompatibility: request.upgradeCompatibility ?? 0,
       requireVerifiedSliders: request.requireVerifiedSliders ?? true,
       baselineValues: baseline?.values,

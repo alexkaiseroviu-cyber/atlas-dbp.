@@ -238,11 +238,54 @@ jstring JNICALL analyze_gearing(JNIEnv* env, jclass, jint game, jdoubleArray val
   catch (...) { return jstr(env, "{\"success\":false,\"error\":\"Unexpected native gearing analysis failure.\"}"); }
 }
 
+jstring JNICALL engineering_eval(JNIEnv* env, jclass, jint op, jdoubleArray values, jintArray states) {
+  try {
+    if (atlas_engine_abi_version() < 4) return jstr(env, "{\"ok\":false,\"error\":\"Engine ABI v4 is required for engineering evaluation.\"}");
+    if (!values || !states || env->GetArrayLength(values) != env->GetArrayLength(states) || env->GetArrayLength(values) > ATLAS_ENG_VALUE_CAP) {
+      return jstr(env, "{\"ok\":false,\"error\":\"Engineering values and provenance states must be the same length.\"}");
+    }
+    const jsize n = env->GetArrayLength(values);
+    atlas_eng_request in{};
+    in.struct_size = static_cast<int>(sizeof(in));
+    in.op = op;
+    in.n_values = n;
+    if (n > 0) {
+      env->GetDoubleArrayRegion(values, 0, n, in.values);
+      env->GetIntArrayRegion(states, 0, n, in.states);
+    }
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return jstr(env, "{\"ok\":false,\"error\":\"Could not read engineering inputs.\"}"); }
+    atlas_eng_result out{};
+    out.struct_size = static_cast<int>(sizeof(out));
+    char error[192] = {};
+    if (!atlas_engineering_eval(&in, &out, error, sizeof(error))) {
+      return jstr(env, std::string("{\"ok\":false,\"error\":") + quote(error[0] ? error : out.error) + "}");
+    }
+    std::ostringstream json;
+    json << "{\"ok\":" << (out.ok ? "true" : "false")
+         << ",\"classification\":" << out.classification
+         << ",\"modelVersion\":" << quote(out.model_version)
+         << ",\"explanation\":" << quote(out.explanation)
+         << ",\"limitations\":" << quote(out.limitations)
+         << ",\"error\":" << quote(out.error)
+         << ",\"values\":[";
+    const int count = out.n_out > ATLAS_ENG_OUT_CAP ? ATLAS_ENG_OUT_CAP : out.n_out;
+    for (int i = 0; i < count; ++i) { if (i) json << ','; json << number(out.values_out[i]); }
+    json << "],\"present\":[";
+    for (int i = 0; i < count; ++i) { if (i) json << ','; json << out.present[i]; }
+    json << "],\"evidence\":[";
+    for (int i = 0; i < count; ++i) { if (i) json << ','; json << out.evidence[i]; }
+    json << "]}";
+    return jstr(env, json.str());
+  } catch (const std::exception& e) { return jstr(env, std::string("{\"ok\":false,\"error\":") + quote(e.what()) + "}"); }
+  catch (...) { return jstr(env, "{\"ok\":false,\"error\":\"Unexpected native engineering evaluation failure.\"}"); }
+}
+
 const JNINativeMethod methods[] = {
   {const_cast<char*>("nativeCapabilities"), const_cast<char*>("(I)Ljava/lang/String;"), reinterpret_cast<void*>(capabilities)},
   {const_cast<char*>("nativeComposeGripStreet"), const_cast<char*>("(I[DI)Ljava/lang/String;"), reinterpret_cast<void*>(compose)},
   {const_cast<char*>("nativeRecommendTune"), const_cast<char*>("(II[DIDIDDIDIDIIII[D[I)Ljava/lang/String;"), reinterpret_cast<void*>(recommend)},
-  {const_cast<char*>("nativeAnalyzeGearing"), const_cast<char*>("(I[D)Ljava/lang/String;"), reinterpret_cast<void*>(analyze_gearing)}
+  {const_cast<char*>("nativeAnalyzeGearing"), const_cast<char*>("(I[D)Ljava/lang/String;"), reinterpret_cast<void*>(analyze_gearing)},
+  {const_cast<char*>("nativeEngineeringEval"), const_cast<char*>("(I[D[I)Ljava/lang/String;"), reinterpret_cast<void*>(engineering_eval)}
 };
 } // namespace
 
