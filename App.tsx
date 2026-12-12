@@ -66,19 +66,28 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const loaded = await loadLibrary();
-      if (!alive) return;
-      if (loaded.ok) {
-        setLibrary(loaded.state);
-        setPersistBlocked(false);
-        setLoadError(null);
-      } else {
-        // Never overwrite a stored document we could not parse.
+      try {
+        const loaded = await loadLibrary();
+        if (!alive) return;
+        if (loaded.ok) {
+          setLibrary(loaded.state);
+          setPersistBlocked(false);
+          setLoadError(null);
+        } else {
+          // Never overwrite a stored document we could not parse.
+          setPersistBlocked(true);
+          setLoadError(loaded.error);
+          setLibrary(emptyLibrary());
+        }
+      } catch (error) {
+        if (!alive) return;
+        // AsyncStorage transport failures should not hang bootstrap forever.
         setPersistBlocked(true);
-        setLoadError(loaded.error);
+        setLoadError(error instanceof Error ? error.message : String(error));
         setLibrary(emptyLibrary());
+      } finally {
+        if (alive) setBootstrapped(true);
       }
-      setBootstrapped(true);
     })();
     return () => {
       alive = false;

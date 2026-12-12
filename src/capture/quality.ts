@@ -48,18 +48,20 @@ export function assessFrameQuality(input: FrameQualityInput): CaptureFrameQualit
     issues.push(mean < 0.18 ? 'Underexposed — add light or raise exposure.' : 'Overexposed — reduce exposure or glare.');
   }
 
-  const overlapHint = clamp01(input.overlapWithPrevious ?? (metricsFromPixels ? 0 : 0.6));
-  if (metricsFromPixels) {
+  const hasOverlap = typeof input.overlapWithPrevious === 'number';
+  const overlapHint = clamp01(hasOverlap ? input.overlapWithPrevious! : 0.6);
+  if (metricsFromPixels && hasOverlap) {
     if (overlapHint < 0.35) {
       issues.push('Low overlap with previous frame — move slower around the object.');
     } else if (overlapHint > 0.92) {
       issues.push('Frames nearly identical — take a larger step around the object.');
     }
-  } else {
+  } else if (!metricsFromPixels) {
     issues.push('Sharpness/exposure/overlap not measured from pixels yet — provisional accept based on resolution.');
   }
 
-  const accepted = resolutionOk && sharpnessOk && exposureOk && (!metricsFromPixels || overlapHint >= 0.35);
+  const overlapOk = !metricsFromPixels || !hasOverlap || overlapHint >= 0.35;
+  const accepted = resolutionOk && sharpnessOk && exposureOk && overlapOk;
 
   return {
     blurScore: round2(blurScore),

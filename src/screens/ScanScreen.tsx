@@ -165,9 +165,9 @@ export function ScanScreen({
               <Text style={{ color: colors.textDim, fontSize: 11 }}>
                 {frame.state === 'development_fixture' ? 'Development fixture' : 'Captured'} · overlap {frame.quality.overlapHint}
               </Text>
-              {frame.quality.issues[0] ? (
-                <Text style={{ color: colors.warning, fontSize: 11 }}>{frame.quality.issues[0]}</Text>
-              ) : null}
+              {frame.quality.issues.map((issue) => (
+                <Text key={issue} style={{ color: colors.warning, fontSize: 11 }}>{issue}</Text>
+              ))}
             </View>
           </View>
         ))}

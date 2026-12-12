@@ -7,7 +7,7 @@
 ## Layer boundaries
 
 1. **Mobile application** — `App.tsx`, `src/screens/*`, `src/components/*`
-2. **Capture engine** — `src/capture/*` (quality gates, guidance). Native camera via `expo-camera`. Live capture currently applies a resolution gate; sharpness/exposure/overlap are not yet derived from pixels and are labeled provisional in-product.
+2. **Capture engine** — `src/capture/*` (quality gates, guidance). Native camera via `expo-camera`. Live capture currently applies a resolution gate only; sharpness/exposure/overlap are not derived from pixels. The provisional warning is always appended to `quality.issues` and shown in Scan when present.
 3. **Device capabilities** — `src/domain/capabilities.ts` (honest detection; depth modules not linked yet)
 4. **Reconstruction** — `src/reconstruction/*` (job queue + local preview pipeline)
 5. **Geometry** — `src/geometry/*` (mesh model, normals, decimation, validation, primitives)

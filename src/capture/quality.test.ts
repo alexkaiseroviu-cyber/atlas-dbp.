@@ -37,6 +37,15 @@ const provisionalLive = assessFrameQuality({
 assert.equal(provisionalLive.accepted, true);
 assert.ok(provisionalLive.issues.some((issue) => /not measured from pixels/i.test(issue)));
 
+const firstFramePixels = assessFrameQuality({
+  width: 1280,
+  height: 720,
+  sharpness: 0.8,
+  meanLuminance: 0.5,
+  metricsFromPixels: true,
+});
+assert.equal(firstFramePixels.accepted, true, 'first frame without overlap measurement should not be rejected');
+
 assert.equal(estimateCoverage(0), 0);
 assert.equal(estimateCoverage(12, 24), 50);
 assert.equal(estimateCoverage(30, 24), 100);
