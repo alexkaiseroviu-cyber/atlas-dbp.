@@ -1,44 +1,34 @@
-# ATLAS Studio Architecture
+# Application Architecture
 
-**Product:** Professional mobile 3D scanning & asset production platform  
-**Client:** Expo / React Native (iOS, Android, Web preview)  
-**Repository note:** The previous Forza tuning workstation is preserved under `legacy/workstation/` and `legacy-native/`.
+## Platform strategy
+- iOS: SwiftUI with native navigation, accessibility, and system appearance.
+- Android: Kotlin and Jetpack Compose.
+- Engine: independently developed C++17 static library exposed through its documented C ABI.
 
-## Layer boundaries
+The platform projects share product behavior and design decisions, not a cross-platform UI runtime.
 
-1. **Mobile application** — `App.tsx`, `src/screens/*`, `src/components/*`
-2. **Capture engine** — `src/capture/*` (quality gates, guidance, pixel metrics). Native camera via `expo-camera` with JPEG base64 analysis (`jpeg-js`) for blur/exposure/overlap when pixels are available; falls back to a resolution-only provisional gate if decode fails.
-3. **Device capabilities** — `src/domain/capabilities.ts` (honest detection; depth modules not linked yet)
-4. **Reconstruction** — `src/reconstruction/*` (job queue + local preview pipeline)
-5. **Geometry** — `src/geometry/*` (mesh model, normals, decimation, validation, primitives)
-6. **Materials** — embedded in `MeshData.material` (PBR factors)
-7. **Viewport** — `src/components/MeshViewport.tsx` (Three.js on web; native fallback projection)
-8. **Export** — `src/export/*` (GLB, glTF JSON, OBJ/MTL, STL, PLY, USDA, USDZ + destination presets + `transfer.ts` share/download)
-9. **Asset library** — `src/library/*` (AsyncStorage document `atlas-studio.library` v1)
-10. **Cloud processing** — planned; not activated (no paid infra without approval)
-11. **Auth / subscriptions** — planned tiers documented in `src/domain/status.ts`
-12. **Admin / monitoring** — planned
+## Feature boundaries
+1. **Garage** — local vehicle and profile organization. Vehicle facts must come from verified bundled catalog data; do not fabricate entries.
+2. **Tune** — setup editing and presentation. Parameter definitions, ranges, validation, and calculations must come from the real engine contract.
+3. **Compare** — side-by-side stored setup comparison. A changed value is not inherently an improvement.
+4. **Setups** — local lifecycle, revisions, notes, tags, duplicate, rename, restore, and export.
+5. **Lap Analysis** — local session and lap records. Conclusions require valid measured lap data; lower lap time is an improvement.
+6. **Settings** — appearance, units, precision, accessibility, and local backup/restore.
 
-## Hybrid reconstruction strategy
+## Data and persistence
+All user-owned data is local. Persistence must be versioned and tested across process restarts. Imports must be validated before mutation. Restore must not partially overwrite valid data after failed validation.
 
-- **On-device:** capture, quality assessment, preprocessing metadata, light mesh edits
-- **Local preview reconstructor (current):** produces real exportable meshes so editor/export pathways work end-to-end. Explicitly labeled `development_fixture` — not SfM/MVS photogrammetry
-- **Cloud photogrammetry (planned):** requires commercial license evaluation and owner approval before any paid processing
+## Engine integration
+The adapter is a narrow boundary and must not reimplement engine logic. Until the C ABI is delivered and reviewed, engine-dependent operations return a typed unavailable state and the UI communicates that state honestly.
 
-## Verification lanes (do not conflate)
+## Visual system
+- Base surfaces: obsidian black and graphite.
+- Text/instrumentation: white and titanium/silver.
+- Semantic statuses: red negative, green positive, orange warning, neutral gray.
+- Pair status colors with text, shape, or iconography.
+- Dense technical data uses high-legibility solid surfaces; translucency is reserved for navigation and transient controls.
+- SF system typography on iOS; Roboto on Android; monospaced engineering values.
+- Dark, light, and system appearance.
 
-1. Browser UI preview
-2. Native iOS (EAS development build + device)
-3. Native Android (EAS development build + device)
-4. Backend reconstruction services
-5. Production store builds
-
-## Free-tier constraints
-
-- No paid cloud reconstruction, storage, or SaaS activation without explicit owner approval
-- Prefer Expo + GitHub Actions + EAS free tiers
-- Camera-only scanning remains supported; LiDAR is optional enhancement
-
-## Transfer honesty
-
-Exports produce downloadable/shareable packages. The app does **not** claim direct injection into Blender, Unreal, Unity, or Godot until dedicated plugins are implemented and verified.
+## Current scope
+The shipping client is the Expo application: six persistent destinations, a vehicle-build workspace, local versioned storage, and the C ABI v2 native module. The SwiftUI and Compose trees under `legacy-native/` remain reference implementations. Catalog lookup and lap-telemetry parsing are not available; the interface says so instead of substituting sample data.

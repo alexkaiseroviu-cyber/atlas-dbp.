@@ -4,8 +4,8 @@
  * Unverified ranges are never presented as confirmed game data.
  * Production composition paths must call isProductionRangeVerified before use.
  */
-import { EvidenceStatus } from './domain';
-import { GameId } from './vehicleData';
+import type { EvidenceStatus } from './domain.ts';
+import type { GameId } from './vehicleData.ts';
 
 export type TuningParameter = 
   | 'tire_pressure' | 'gear_ratios' | 'final_drive' | 'camber' | 'toe' | 'caster'
