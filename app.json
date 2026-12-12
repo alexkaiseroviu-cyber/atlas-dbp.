@@ -1,31 +1,18 @@
 {
   "expo": {
-    "name": "ATLAS Studio",
+    "name": "ATLAS-D.B.P",
     "slug": "atlas-dbp",
-    "version": "0.4.0",
-    "orientation": "default",
+    "version": "0.1.0",
+    "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "scheme": "atlasstudio",
-    "plugins": [
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow ATLAS Studio to use the camera for 3D object scanning.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      "expo-sharing",
-      "expo-file-system",
-      "expo-status-bar"
-    ],
+    "autolinking": { "nativeModulesDir": "./modules" },
+    "scheme": "atlasdbp",
     "ios": {
       "supportsTablet": true,
       "deploymentTarget": "17.0",
-      "bundleIdentifier": "com.bespokeperformance.atlasstudio",
+      "bundleIdentifier": "com.bespokeperformance.atlasdbp",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "ATLAS Studio uses the camera to capture photos for 3D reconstruction."
+        "ITSAppUsesNonExemptEncryption": false
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -33,30 +20,20 @@
         "NSPrivacyAccessedAPITypes": [
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
-            "NSPrivacyAccessedAPITypeReasons": [
-              "C617.1"
-            ]
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
           },
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
-            "NSPrivacyAccessedAPITypeReasons": [
-              "CA92.1"
-            ]
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
           }
         ]
       }
     },
     "android": {
-      "package": "com.bespokeperformance.atlasstudio",
-      "permissions": [
-        "android.permission.CAMERA"
-      ],
+      "package": "com.bespokeperformance.atlasdbp",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0E12"
+        "backgroundColor": "#08090B"
       }
-    },
-    "web": {
-      "bundler": "metro"
     },
     "owner": "alexkaiserdvplr",
     "extra": {
