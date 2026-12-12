@@ -83,17 +83,33 @@ export function fromKilograms(value: number, units: UnitSystem): number {
   finite('mass', value);
   return units === 'Imperial' ? value * LB_PER_KG : value;
 }
+export function toKilograms(value: number, units: UnitSystem): number {
+  finite('mass', value);
+  return units === 'Imperial' ? value / LB_PER_KG : value;
+}
 export function fromMeters(value: number, units: UnitSystem): number {
   finite('length', value);
   return units === 'Imperial' ? value / M_PER_IN : value;
+}
+export function toMeters(value: number, units: UnitSystem): number {
+  finite('length', value);
+  return units === 'Imperial' ? value * M_PER_IN : value;
 }
 export function fromKilowatts(value: number, units: UnitSystem): number {
   finite('power', value);
   return units === 'Imperial' ? value / KW_PER_HP : value;
 }
+export function toKilowatts(value: number, units: UnitSystem): number {
+  finite('power', value);
+  return units === 'Imperial' ? value * KW_PER_HP : value;
+}
 export function fromNewtonMeters(value: number, units: UnitSystem): number {
   finite('torque', value);
   return units === 'Imperial' ? value / NM_PER_LB_FT : value;
+}
+export function toNewtonMeters(value: number, units: UnitSystem): number {
+  finite('torque', value);
+  return units === 'Imperial' ? value * NM_PER_LB_FT : value;
 }
 export function fromKilometersPerHour(value: number, units: UnitSystem): number {
   finite('speed', value);

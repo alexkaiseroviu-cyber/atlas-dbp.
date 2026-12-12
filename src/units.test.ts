@@ -1,6 +1,6 @@
 import {
   fromKilograms, fromKilometersPerHour, fromKilowatts, fromMeters,
-  fromNewtonMeters, toEngineVehicleInput,
+  fromNewtonMeters, toEngineVehicleInput, toKilograms, toKilowatts, toMeters, toNewtonMeters,
 } from './units.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -41,6 +41,10 @@ near(fromMeters(1, 'Imperial'), 39.37007874, 0.0001, 'm to in');
 near(fromKilowatts(100, 'Imperial'), 134.102208, 0.001, 'kW to hp');
 near(fromNewtonMeters(100, 'Imperial'), 73.7562149, 0.0001, 'N·m to lb-ft');
 near(fromKilometersPerHour(100, 'Imperial'), 62.1371192, 0.0001, 'km/h to mph');
+near(toKilograms(220.4622622, 'Imperial'), 100, 0.0001, 'lb to kg');
+near(toMeters(39.37007874, 'Imperial'), 1, 0.0001, 'in to m');
+near(toKilowatts(134.102208, 'Imperial'), 100, 0.001, 'hp to kW');
+near(toNewtonMeters(73.7562149, 'Imperial'), 100, 0.0001, 'lb-ft to N·m');
 
 const base = {
   mass: 1500, frontWeightPercent: 55, wheelbase: 2.7, track: 1.6,
