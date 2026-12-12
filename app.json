@@ -2,7 +2,7 @@
   "expo": {
     "name": "ATLAS Studio",
     "slug": "atlas-dbp",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "atlasstudio",

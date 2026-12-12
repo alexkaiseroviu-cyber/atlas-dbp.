@@ -23,6 +23,12 @@ import { estimateCoverage } from './src/capture/quality';
 import { createIcosphereMesh } from './src/geometry/primitives';
 import { estimateMeshBytes, polygonCount, vertexCount } from './src/geometry/mesh';
 import {
+  createCollection,
+  deleteCollection,
+  setAssetTags,
+  toggleAssetInCollection,
+} from './src/library/collections';
+import {
   emptyLibrary,
   loadLibrary,
   removeAsset,
@@ -30,6 +36,7 @@ import {
   upsertAsset,
   type LibraryState,
 } from './src/library/store';
+import { restoreAssetVersion, snapshotAssetVersion } from './src/library/versions';
 import { canCancel, cancelJob } from './src/reconstruction/jobs';
 import { runLocalPreviewReconstruction } from './src/reconstruction/localReconstructor';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
@@ -181,6 +188,7 @@ function AppShell({
       mesh,
       exportHistory: [],
       version: 1,
+      versions: [],
       license: 'owner_private',
       notes: 'Development sample asset',
     };
@@ -215,6 +223,7 @@ function AppShell({
       {tab === 'library' ? (
         <LibraryScreen
           assets={library.assets}
+          collections={library.collections}
           selectedId={selectedId}
           onSelect={selectAsset}
           onToggleFavorite={(assetId) => {
@@ -230,6 +239,53 @@ function AppShell({
             if (selectedId === assetId) setSelectedId(undefined);
           }}
           onCreateSample={addSample}
+          onCreateCollection={(name) => {
+            setLibrary((prev) => ({
+              ...prev,
+              collections: [createCollection(name), ...prev.collections],
+            }));
+          }}
+          onDeleteCollection={(collectionId) => {
+            setLibrary((prev) => deleteCollection(prev, collectionId));
+          }}
+          onToggleCollectionMembership={(assetId, collectionId) => {
+            setLibrary((prev) => ({
+              ...prev,
+              assets: prev.assets.map((asset) =>
+                asset.id === assetId ? toggleAssetInCollection(asset, collectionId) : asset,
+              ),
+            }));
+          }}
+          onSetTags={(assetId, tagsCsv) => {
+            const tags = tagsCsv.split(',').map((tag) => tag.trim()).filter(Boolean);
+            setLibrary((prev) => ({
+              ...prev,
+              assets: prev.assets.map((asset) =>
+                asset.id === assetId ? setAssetTags(asset, tags) : asset,
+              ),
+            }));
+          }}
+          onSnapshotVersion={(assetId) => {
+            setLibrary((prev) => ({
+              ...prev,
+              assets: prev.assets.map((asset) =>
+                asset.id === assetId ? snapshotAssetVersion(asset) : asset,
+              ),
+            }));
+          }}
+          onRestoreVersion={(assetId, version) => {
+            setLibrary((prev) => ({
+              ...prev,
+              assets: prev.assets.map((asset) => {
+                if (asset.id !== assetId) return asset;
+                try {
+                  return restoreAssetVersion(asset, version);
+                } catch {
+                  return asset;
+                }
+              }),
+            }));
+          }}
         />
       ) : null}
       {tab === 'scan' ? (

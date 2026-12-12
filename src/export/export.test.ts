@@ -75,18 +75,26 @@ while (cursor + 30 < paddedBytes.length) {
 assert.equal(foundPaddingTag, true, 'expected at least one 0x1986 alignment extra field');
 
 const blenderGlb = buildExportArtifacts(mesh, 'glb', 'blender');
-assert.equal(blenderGlb.length, 1);
+assert.equal(blenderGlb.length, 3);
 assert.equal(blenderGlb[0].format, 'glb');
+assert.equal(blenderGlb[1].fileName, 'atlas-manifest.json');
+assert.equal(blenderGlb[2].fileName, 'README.txt');
+const blenderManifest = JSON.parse(String(blenderGlb[1].data));
+assert.equal(blenderManifest.preset, 'blender');
+assert.ok(Array.isArray(blenderManifest.files));
+assert.match(String(blenderGlb[2].data), /Transfer honesty/);
 
 const objPack = buildExportArtifacts(mesh, 'obj', 'autodesk');
-assert.equal(objPack.length, 2);
+assert.equal(objPack.length, 4);
+assert.equal(objPack[0].fileName.endsWith('.obj'), true);
+assert.equal(objPack[1].fileName.endsWith('.mtl'), true);
 
 const usdzPack = buildExportArtifacts(mesh, 'usdz', 'generic');
-assert.equal(usdzPack.length, 1);
+assert.equal(usdzPack.length, 3);
 assert.equal(usdzPack[0].format, 'usdz');
 
 const usdPack = buildExportArtifacts(mesh, 'usd', 'blender');
-assert.equal(usdPack.length, 1);
+assert.equal(usdPack.length, 3);
 assert.match(String(usdPack[0].data), /#usda/);
 
 console.log('export.test.ts passed');

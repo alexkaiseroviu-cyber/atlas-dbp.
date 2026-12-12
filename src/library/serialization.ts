@@ -1,4 +1,10 @@
-import type { AssetRecord, MeshData, UserPreferences } from '../domain/types';
+import type {
+  AssetRecord,
+  AssetVersionSnapshot,
+  CollectionRecord,
+  MeshData,
+  UserPreferences,
+} from '../domain/types';
 import { createMaterial } from '../geometry/mesh';
 
 export interface SerializedMesh {
@@ -14,8 +20,13 @@ export interface SerializedMesh {
   sourceNote: string;
 }
 
-export interface SerializedAsset extends Omit<AssetRecord, 'mesh'> {
+export interface SerializedVersionSnapshot extends Omit<AssetVersionSnapshot, 'mesh'> {
   mesh: SerializedMesh;
+}
+
+export interface SerializedAsset extends Omit<AssetRecord, 'mesh' | 'versions'> {
+  mesh: SerializedMesh;
+  versions?: SerializedVersionSnapshot[];
 }
 
 export interface LibraryDocument {
@@ -23,7 +34,7 @@ export interface LibraryDocument {
   schemaVersion: 1;
   savedAt: number;
   assets: SerializedAsset[];
-  collections: AssetRecord extends never ? never : Array<{ id: string; name: string; createdAt: number }>;
+  collections: CollectionRecord[];
   preferences: UserPreferences;
 }
 
@@ -58,8 +69,15 @@ export function deserializeMesh(raw: SerializedMesh): MeshData {
 }
 
 export function serializeAsset(asset: AssetRecord): SerializedAsset {
-  const { mesh, ...rest } = asset;
-  return { ...rest, mesh: serializeMesh(mesh) };
+  const { mesh, versions, ...rest } = asset;
+  return {
+    ...rest,
+    mesh: serializeMesh(mesh),
+    versions: (versions || []).map((snapshot) => ({
+      ...snapshot,
+      mesh: serializeMesh(snapshot.mesh),
+    })),
+  };
 }
 
 export function deserializeAsset(raw: SerializedAsset): AssetRecord {
@@ -68,7 +86,25 @@ export function deserializeAsset(raw: SerializedAsset): AssetRecord {
     tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
     collectionIds: Array.isArray(raw.collectionIds) ? raw.collectionIds.map(String) : [],
     exportHistory: Array.isArray(raw.exportHistory) ? raw.exportHistory : [],
+    versions: Array.isArray(raw.versions)
+      ? raw.versions.map((snapshot) => ({
+          ...snapshot,
+          note: String(snapshot.note || ''),
+          mesh: deserializeMesh(snapshot.mesh),
+        }))
+      : [],
+    version: typeof raw.version === 'number' ? raw.version : 1,
     mesh: deserializeMesh(raw.mesh),
+  };
+}
+
+export function normalizeCollection(raw: Partial<CollectionRecord> & { id: string; name: string }): CollectionRecord {
+  return {
+    id: String(raw.id),
+    name: String(raw.name || 'Collection'),
+    description: String(raw.description || ''),
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : (typeof raw.createdAt === 'number' ? raw.createdAt : Date.now()),
   };
 }
 

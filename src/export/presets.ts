@@ -1,5 +1,6 @@
 import type { DestinationPreset, ExportFormat, MeshData } from '../domain/types';
 import { exportGlb, exportGltfJson } from './glb';
+import { buildPackageManifest, buildPackageReadme } from './manifest';
 import { exportMtl, exportObj } from './obj';
 import { exportPly } from './ply';
 import { exportStlBinary } from './stl';
@@ -95,26 +96,29 @@ export function buildExportArtifacts(
 ): ExportArtifact[] {
   const base = sanitizeFileName(mesh.name || 'atlas-asset');
   const presetMeta = EXPORT_PRESETS.find((item) => item.id === preset);
+  let artifacts: ExportArtifact[];
 
   switch (format) {
     case 'glb':
-      return [{
+      artifacts = [{
         fileName: `${base}.glb`,
         mimeType: 'model/gltf-binary',
         encoding: 'binary',
         data: exportGlb(mesh),
         format,
       }];
+      break;
     case 'gltf':
-      return [{
+      artifacts = [{
         fileName: `${base}.gltf`,
         mimeType: 'model/gltf+json',
         encoding: 'utf8',
         data: exportGltfJson(mesh),
         format,
       }];
+      break;
     case 'obj':
-      return [
+      artifacts = [
         {
           fileName: `${base}.obj`,
           mimeType: 'text/plain',
@@ -130,43 +134,78 @@ export function buildExportArtifacts(
           format,
         },
       ];
+      break;
     case 'stl':
-      return [{
+      artifacts = [{
         fileName: `${base}.stl`,
         mimeType: 'model/stl',
         encoding: 'binary',
         data: exportStlBinary(mesh),
         format,
       }];
+      break;
     case 'ply':
-      return [{
+      artifacts = [{
         fileName: `${base}.ply`,
         mimeType: 'text/plain',
         encoding: 'utf8',
         data: exportPly(mesh),
         format,
       }];
+      break;
     case 'usd':
-      return [{
+      artifacts = [{
         fileName: `${base}.usda`,
         mimeType: 'model/vnd.usda',
         encoding: 'utf8',
         data: exportUsda(mesh),
         format,
       }];
+      break;
     case 'usdz':
-      return [{
+      artifacts = [{
         fileName: `${base}.usdz`,
         mimeType: 'model/vnd.usdz+zip',
         encoding: 'binary',
         data: exportUsdz(mesh),
         format,
       }];
+      break;
     default:
       throw new Error(
         `Unsupported export format: ${format}. Destination: ${presetMeta?.name ?? preset}.`,
       );
   }
+
+  const fileNames = artifacts.map((item) => item.fileName);
+  const manifest = buildPackageManifest({
+    mesh,
+    format,
+    preset,
+    fileNames: [...fileNames, 'atlas-manifest.json', 'README.txt'],
+    scaleHint: presetMeta?.scaleHint,
+    importHints: [
+      ...(presetMeta?.notes ?? []),
+      `Recommended destination: ${presetMeta?.name ?? preset}`,
+    ],
+  });
+  artifacts.push(
+    {
+      fileName: 'atlas-manifest.json',
+      mimeType: 'application/json',
+      encoding: 'utf8',
+      data: `${JSON.stringify(manifest, null, 2)}\n`,
+      format,
+    },
+    {
+      fileName: 'README.txt',
+      mimeType: 'text/plain',
+      encoding: 'utf8',
+      data: buildPackageReadme(manifest),
+      format,
+    },
+  );
+  return artifacts;
 }
 
 function sanitizeFileName(value: string): string {

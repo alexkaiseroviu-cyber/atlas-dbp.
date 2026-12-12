@@ -111,6 +111,6 @@ export const typography = {
 export const product = {
   name: 'ATLAS Studio',
   tagline: 'Scan. Refine. Ship.',
-  version: '0.3.0',
-  phase: 'Phase 5 export + device transfer',
+  version: '0.4.0',
+  phase: 'Phase 6 library collections + package manifests',
 };

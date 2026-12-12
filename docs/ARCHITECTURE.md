@@ -13,8 +13,8 @@
 5. **Geometry** — `src/geometry/*` (mesh model, normals, decimation, validation, primitives)
 6. **Materials** — embedded in `MeshData.material` (PBR factors)
 7. **Viewport** — `src/components/MeshViewport.tsx` (Three.js on web; native fallback projection)
-8. **Export** — `src/export/*` (GLB, glTF JSON, OBJ/MTL, STL, PLY, USDA, USDZ + destination presets + `transfer.ts` share/download)
-9. **Asset library** — `src/library/*` (AsyncStorage document `atlas-studio.library` v1)
+8. **Export** — `src/export/*` (GLB, glTF JSON, OBJ/MTL, STL, PLY, USDA, USDZ + destination presets + package manifests + `transfer.ts` share/download)
+9. **Asset library** — `src/library/*` (AsyncStorage document `atlas-studio.library` v1; collections, tags, version snapshots)
 10. **Cloud processing** — planned; not activated (no paid infra without approval)
 11. **Auth / subscriptions** — planned tiers documented in `src/domain/status.ts`
 12. **Admin / monitoring** — planned

@@ -1,5 +1,7 @@
 # ATLAS Studio
 
+> **Repository split:** The 3D scanning product is **C.O.R.E.** (Capture · Optimize · Refine · Export) in `alexkaiseroviu-cyber/core-scan`. This `atlas-dbp.` repo remains the Forza tuning workstation / legacy home.
+
 Professional mobile **3D scanning & asset production** platform.
 
 Capture real-world objects, reconstruct preview meshes, inspect and edit geometry, and export packages for Blender, Unreal Engine 5, Unity, Godot, and other DCC tools.
@@ -34,7 +36,9 @@ Expo Go can load the JS UI. Camera works where the browser/device grants permiss
 | Mesh edit (normals, decimate, pivot, scale, materials) | Implemented |
 | WebGL 3D viewport (web) | Implemented |
 | Asset library (on-device) | Implemented |
+| Collections / tags / version snapshots | Implemented |
 | Export GLB / OBJ / STL / PLY / USDA / USDZ | Implemented |
+| Package manifests (`atlas-manifest.json`) | Implemented |
 | Destination presets (Blender/UE/Unity/Godot) | Implemented (share / download) |
 | Native share sheet (`expo-sharing`) | Implemented |
 | Pixel capture quality metrics | Implemented (JPEG sample analysis) |

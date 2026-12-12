@@ -3,6 +3,7 @@ import type { AssetRecord, CollectionRecord, UserPreferences } from '../domain/t
 import {
   DEFAULT_PREFERENCES,
   deserializeAsset,
+  normalizeCollection,
   serializeAsset,
   type LibraryDocument,
 } from './serialization';
@@ -43,7 +44,9 @@ export async function loadLibrary(): Promise<LibraryLoadResult> {
       ok: true,
       state: {
         assets: (parsed.assets || []).map(deserializeAsset),
-        collections: Array.isArray(parsed.collections) ? parsed.collections : [],
+        collections: Array.isArray(parsed.collections)
+          ? parsed.collections.map((item) => normalizeCollection(item as { id: string; name: string }))
+          : [],
         preferences: { ...DEFAULT_PREFERENCES, ...(parsed.preferences || {}) },
       },
     };
@@ -83,17 +86,40 @@ export function removeAsset(state: LibraryState, assetId: string): LibraryState 
   };
 }
 
+export type AssetSortKey = 'updated' | 'name' | 'polygons' | 'created';
+
 export function searchAssets(
   assets: AssetRecord[],
   query: string,
-  opts?: { favoritesOnly?: boolean; category?: string },
+  opts?: {
+    favoritesOnly?: boolean;
+    category?: string;
+    collectionId?: string;
+    sort?: AssetSortKey;
+  },
 ): AssetRecord[] {
   const q = query.trim().toLowerCase();
-  return assets.filter((asset) => {
+  const filtered = assets.filter((asset) => {
     if (opts?.favoritesOnly && !asset.favorite) return false;
     if (opts?.category && asset.category !== opts.category) return false;
+    if (opts?.collectionId && !(asset.collectionIds || []).includes(opts.collectionId)) return false;
     if (!q) return true;
     const hay = `${asset.name} ${asset.category} ${asset.tags.join(' ')} ${asset.notes}`.toLowerCase();
     return hay.includes(q);
+  });
+
+  const sort = opts?.sort ?? 'updated';
+  return [...filtered].sort((a, b) => {
+    switch (sort) {
+      case 'name':
+        return a.name.localeCompare(b.name);
+      case 'polygons':
+        return b.polygonCount - a.polygonCount;
+      case 'created':
+        return b.createdAt - a.createdAt;
+      case 'updated':
+      default:
+        return b.updatedAt - a.updatedAt;
+    }
   });
 }
