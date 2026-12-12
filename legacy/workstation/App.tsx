@@ -9,7 +9,7 @@ import { fromKilograms, fromKilowatts, fromMeters, fromNewtonMeters, toEngineVeh
 import { LEGACY_KEY, restoreWorkspace, saveWorkspace, STORE_KEY } from './src/persistence';
 import { createUserVehicle, validateVehicleRecord, type VehicleRecord, type GameId } from './src/vehicleData';
 import { validateTuningRequest } from './src/domain';
-import { LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
+import { inspectImportedDashPacketHex, LAP_CHANNELS, telemetryParserStatus, userTimeDelta, type UserSession } from './src/lapAnalysis';
 import { LEGAL_DOCUMENTS, type LegalId } from './src/legal';
 import {
   APP_VERSION, ENGINE_ABI_VERSION, ENGINE_SOURCE_VERSION, PRIMARY_DESTINATIONS, SUPPORTED_GAMES, UPGRADE_CATEGORIES,
@@ -22,6 +22,10 @@ import {
   composeProvisional, DEFAULT_STYLE_CONTROLS, diffProvisionalSolutions, formatProvisionalCopy,
   isVerifiedProductionPathOpen, type ParameterDelta, type ProvisionalSolution, type StyleControls,
 } from './src/provisionalComposer';
+import {
+  STYLE_PRESETS, buildChassisRigModel, stylePresetById, type StylePresetId,
+} from './src/chassisTelemetryRig';
+import type { ParsedDashPacket } from './src/forzaDashPacket';
 
 type Game = (typeof SUPPORTED_GAMES)[number] | 'Unknown';
 type Drivetrain = 'AWD' | 'RWD' | 'FWD' | 'Unknown';
@@ -284,6 +288,9 @@ export default function App() {
   const [provisionalError, setProvisionalError] = useState('');
   const [copyText, setCopyText] = useState('');
   const [vehicleFormMode, setVehicleFormMode] = useState<'quick' | 'full'>('quick');
+  const [stylePresetId, setStylePresetId] = useState<StylePresetId>('NEUTRAL');
+  const [dashHex, setDashHex] = useState('');
+  const [dashInspect, setDashInspect] = useState<ParsedDashPacket | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -613,7 +620,15 @@ export default function App() {
   const updateStyleControl = (key: keyof StyleControls, value: number) => {
     const next = { ...styleControls, [key]: value };
     setStyleControls(next);
+    setStylePresetId('CUSTOM');
     applyProvisionalResult(next, provisionalBaseline);
+  };
+  const applyStylePreset = (id: StylePresetId) => {
+    const preset = stylePresetById(id);
+    if (!preset) return;
+    setStylePresetId(id);
+    setStyleControls(preset.style);
+    applyProvisionalResult(preset.style, provisionalBaseline);
   };
   const shareCopyOutput = async () => {
     if (!copyText) { Alert.alert('Nothing to copy', 'Run the provisional calculator first.'); return; }
@@ -851,7 +866,16 @@ export default function App() {
               <Button title="+" compact onPress={() => updateStyleControl(slider.key, nudgeStyle(styleControls[slider.key], slider.step, slider.min, slider.max, 1))} />
             </View>
           </View>)}
-          <Button title="RESET STYLE TO NEUTRAL" onPress={() => { setStyleControls(DEFAULT_STYLE_CONTROLS); recomputeProvisional(DEFAULT_STYLE_CONTROLS, true); }} />
+          <Button title="RESET STYLE TO NEUTRAL" onPress={() => { setStylePresetId('NEUTRAL'); setStyleControls(DEFAULT_STYLE_CONTROLS); recomputeProvisional(DEFAULT_STYLE_CONTROLS, true); }} />
+          <Label>Style presets · change StyleControls only</Label>
+          <AppText style={styles.smallMuted}>Adapted from FORZALAB preset chips. These do not invent lap times, PI deltas, parts lists, or tire compounds.</AppText>
+          <View style={styles.chipWrap}>
+            {STYLE_PRESETS.map(preset => (
+              <Chip key={preset.id} title={preset.label} selected={stylePresetId === preset.id} onPress={() => applyStylePreset(preset.id)} />
+            ))}
+            {stylePresetId === 'CUSTOM' ? <Chip title="CUSTOM" selected onPress={() => undefined} /> : null}
+          </View>
+          {stylePresetId !== 'CUSTOM' && stylePresetById(stylePresetId) ? <AppText style={styles.micro}>{stylePresetById(stylePresetId)!.note}</AppText> : null}
           {provisionalError ? <Notice>{provisionalError}</Notice> : null}
           {provisionalSolution ? <View style={styles.engineResults}>
             <AppText style={styles.parameterName}>Provisional output · evidence: {provisionalSolution.evidence}</AppText>
@@ -875,6 +899,50 @@ export default function App() {
           <Button title="SHARE / COPY PROVISIONAL TUNE" disabled={!copyText} onPress={shareCopyOutput} />
           {copyText ? <TextInput accessibilityLabel="Provisional tune copy block" value={copyText} editable={false} multiline selectTextOnFocus style={[styles.input, styles.exportBox]} /> : null}
         </Card>
+        {(() => {
+          const frontPct = (() => {
+            try { return vehicle.front.trim() ? parsePhysicalNumber(vehicle.front, 'Front') : null; } catch { return null; }
+          })();
+          const rig = buildChassisRigModel({
+            drivetrain: vehicle.drivetrain,
+            frontWeightPercent: frontPct,
+            massLabel: displayPhysical(vehicle.weight, 'mass', vehicle.physicalInputUnits, preferences.units, preferences.precision),
+            powerLabel: displayPhysical(vehicle.power, 'power', vehicle.physicalInputUnits, preferences.units, preferences.precision),
+            torqueLabel: displayPhysical(vehicle.torque, 'torque', vehicle.physicalInputUnits, preferences.units, preferences.precision),
+          }, provisionalSolution, PARSER.available);
+          return <Card>
+            <View style={styles.rowBetween}><AppText style={styles.cardHeading}>Chassis & balance rig</AppText><AppText style={styles.pillTag}>ATLAS ADAPTATION</AppText></View>
+            <Notice>FROM FORZALAB PROTOTYPE · Kept: chassis visualization, balance index, style chips, tune sheet. Removed: bundled car catalog, 15-row lap benchmarks, UDP/WebSocket bridge, fake 0–60 / sector times, invented PI gains.</Notice>
+            <AppText style={styles.parameterName}>{rig.source.label}</AppText>
+            <AppText style={styles.smallMuted}>Evidence: {rig.source.evidence} · {rig.drivetrain} · front {rig.frontWeightPercent === null ? '—' : `${rig.frontWeightPercent}%`}</AppText>
+            <View style={styles.dataRow}><AppText style={styles.smallMuted}>Mass</AppText><AppText style={styles.dataValue}>{rig.massLabel}</AppText></View>
+            <View style={styles.dataRow}><AppText style={styles.smallMuted}>Power</AppText><AppText style={styles.dataValue}>{rig.powerLabel}</AppText></View>
+            <View style={styles.dataRow}><AppText style={styles.smallMuted}>Torque</AppText><AppText style={styles.dataValue}>{rig.torqueLabel}</AppText></View>
+            {rig.springs ? <View style={styles.dataRow}><AppText style={styles.smallMuted}>Springs F / R</AppText><AppText style={styles.dataValue}>{rig.springs.front} / {rig.springs.rear} · {rig.springs.evidence}</AppText></View> : null}
+            {rig.arbs ? <View style={styles.dataRow}><AppText style={styles.smallMuted}>ARB F / R</AppText><AppText style={styles.dataValue}>{rig.arbs.front} / {rig.arbs.rear} · {rig.arbs.evidence}</AppText></View> : null}
+            {rig.corners ? <View style={styles.stackBlock}>
+              <AppText style={styles.parameterName}>Corner callouts · {rig.corners.evidence}</AppText>
+              <View style={styles.dataRow}><AppText style={styles.smallMuted}>FL camber</AppText><AppText style={styles.dataValue}>{rig.corners.fl}</AppText></View>
+              <View style={styles.dataRow}><AppText style={styles.smallMuted}>FR pressure</AppText><AppText style={styles.dataValue}>{rig.corners.fr}</AppText></View>
+              <View style={styles.dataRow}><AppText style={styles.smallMuted}>RL camber</AppText><AppText style={styles.dataValue}>{rig.corners.rl}</AppText></View>
+              <View style={styles.dataRow}><AppText style={styles.smallMuted}>RR pressure</AppText><AppText style={styles.dataValue}>{rig.corners.rr}</AppText></View>
+            </View> : <AppText style={styles.smallMuted}>Run the provisional calculator to fill fixture corner callouts.</AppText>}
+            {rig.balance ? <View style={styles.stackBlock}>
+              <AppText style={styles.parameterName}>Balance · {rig.balance.evidence}</AppText>
+              <AppText style={styles.cardHeading}>{rig.balance.text}</AppText>
+              <View style={styles.balanceTrack}>
+                <View style={[styles.balanceMarker, { left: `${rig.balance.markerPercent}%` }]} />
+              </View>
+              <View style={styles.rowBetween}>
+                <AppText style={[styles.micro, { color: palette.red }]}>UNDERSTEER</AppText>
+                <AppText style={[styles.micro, { color: palette.silver }]}>OVERSTEER</AppText>
+              </View>
+              <AppText style={styles.smallMuted}>{rig.balance.formulaNote}</AppText>
+            </View> : null}
+            <AppText style={styles.parameterName}>{rig.gearingNote}</AppText>
+            {rig.notes.map((note, index) => <AppText key={`rig-note-${index}`} style={styles.smallMuted}>{note}</AppText>)}
+          </Card>;
+        })()}
         <Card><View style={styles.rowBetween}><AppText style={styles.cardHeading}>Native engine</AppText><AppText style={styles.pillTag}>{engineCapabilities?.available ? 'MODULE LOADED' : 'UNAVAILABLE'}</AppText></View>
           <AppText style={styles.smallMuted}>{engineCapabilities?.available ? `Runtime ${engineCapabilities.engineVersion || 'version unread'} · ABI ${engineCapabilities.abiVersion ?? '—'} · source contract ${ENGINE_SOURCE_VERSION}` : engineCapabilities?.error || 'Checking the local module…'}</AppText>
           <AppText style={styles.smallMuted}>Grip-Street feature: {engineCapabilities?.features?.grip_street_tune ? 'reported' : 'not reported'} · Verified ranges: {engineCapabilities?.rangesVerified ? 'yes' : 'no'} · Catalog lookup: {engineCapabilities?.features?.catalog_lookup ? 'reported' : 'not in this ABI'} · Catalog evidence: {engineCapabilities?.catalogEvidence === 2 ? 'verified' : engineCapabilities?.catalogEvidence === 1 ? 'unconfirmed fixture' : 'missing'} · Count: {engineCapabilities?.catalogCount ?? '—'}</AppText>
@@ -1072,7 +1140,30 @@ export default function App() {
           setSessionTime('');
         }} />
         <Button title="IMPORT TELEMETRY FILE" disabled onPress={() => undefined} />
-        <AppText style={styles.smallMuted}>File import stays disabled until the separate parser is integrated.</AppText>
+        <AppText style={styles.smallMuted}>Live file / UDP import stays disabled until the separate parser is integrated. Offline Dash hex inspection below is not a live stream.</AppText>
+      </Card>
+      <Card>
+        <View style={styles.rowBetween}><AppText style={styles.cardHeading}>Offline Dash packet inspect</AppText><AppText style={styles.pillTag}>NO NETWORK</AppText></View>
+        <AppText style={styles.smallMuted}>Paste a 324-byte Forza Dash hex dump you already captured elsewhere. ATLAS parses it locally and never opens UDP or WebSocket. Evidence stays user_entered.</AppText>
+        <TextInput
+          accessibilityLabel="Dash packet hex dump"
+          value={dashHex}
+          onChangeText={text => { setDashHex(text); setDashInspect(null); }}
+          placeholder="Hex bytes… (648 hex chars for 324 bytes)"
+          placeholderTextColor={palette.muted}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={[styles.input, styles.exportBox]}
+        />
+        <Button title="INSPECT DASH HEX" onPress={() => setDashInspect(inspectImportedDashPacketHex(dashHex))} />
+        {dashInspect ? dashInspect.ok ? <View style={styles.engineResults}>
+          <AppText style={styles.parameterName}>Parsed · evidence: {dashInspect.evidence} · {dashInspect.format}</AppText>
+          <View style={styles.dataRow}><AppText style={styles.smallMuted}>isRaceOn</AppText><AppText style={styles.dataValue}>{String(dashInspect.fields.isRaceOn)}</AppText></View>
+          <View style={styles.dataRow}><AppText style={styles.smallMuted}>RPM</AppText><AppText style={styles.dataValue}>{Math.round(dashInspect.fields.currentEngineRpm)}</AppText></View>
+          <View style={styles.dataRow}><AppText style={styles.smallMuted}>Tire °C FL/FR/RL/RR</AppText><AppText style={styles.dataValue}>{[dashInspect.fields.tireTempFlC, dashInspect.fields.tireTempFrC, dashInspect.fields.tireTempRlC, dashInspect.fields.tireTempRrC].map(v => Math.round(v)).join(' / ')}</AppText></View>
+          {dashInspect.notes.map((note, index) => <AppText key={`dash-note-${index}`} style={styles.smallMuted}>{note}</AppText>)}
+        </View> : <Notice>{dashInspect.error}</Notice> : null}
       </Card>
       {vehicleSessions.length === 0 ? <Notice>No user-entered sessions for this vehicle. Telemetry graphs stay empty.</Notice> : vehicleSessions.map(session => <Card key={session.id}><View style={styles.rowBetween}><AppText style={styles.cardHeading}>{session.label}</AppText><AppText style={styles.pillTag}>USER ENTERED</AppText></View>
         <AppText style={styles.smallMuted}>{session.game} · {new Date(session.createdAt).toLocaleString()}</AppText>
@@ -1290,6 +1381,8 @@ function makeStyles() {
     input: { minHeight: 44, color: palette.white, backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.line, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13 },
     multilineInput: { minHeight: 72, textAlignVertical: 'top' },
     exportBox: { minHeight: 140, textAlignVertical: 'top', fontSize: 10 },
+    balanceTrack: { height: 8, borderRadius: 4, backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.line, marginTop: 8, marginBottom: 4, position: 'relative' as const },
+    balanceMarker: { position: 'absolute' as const, top: -3, width: 12, height: 12, marginLeft: -6, borderRadius: 6, backgroundColor: palette.silver },
     upgradeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     upgradeOption: { width: '48%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.line, borderRadius: 8 },
     upgradeOptionSelected: { borderColor: '#3E6B56', backgroundColor: '#14211B' },

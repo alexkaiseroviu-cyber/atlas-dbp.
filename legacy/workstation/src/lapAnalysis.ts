@@ -1,21 +1,40 @@
 /** Lap Analysis seam.
  *
- * Telemetry parsing belongs to the separate contributor's parser. This module
- * does not implement, simulate, or replace that parser. User-typed lap times
- * are a different record and are never described as telemetry.
+ * Live Forza UDP / WebSocket race telemetry belongs to a separate contributor
+ * parser and is intentionally not present. This module does not open sockets,
+ * simulate a live stream, or invent sector times. User-typed lap times are a
+ * different record and are never described as telemetry.
+ *
+ * Offline Dash (324-byte) packet inspection lives in forzaDashPacket.ts for
+ * user-imported bytes only — that is not a live parser integration.
  */
+import { parseForzaDashPacket, parseForzaDashPacketHex, type ParsedDashPacket } from './forzaDashPacket.ts';
+
 export type TelemetryParserStatus = {
   available: false;
   integration: 'not-present';
   reason: string;
+  /** Offline hex/byte Dash inspection is available; live UDP is not. */
+  offlineDashInspect: true;
 };
 
 export function telemetryParserStatus(): TelemetryParserStatus {
   return {
     available: false,
     integration: 'not-present',
-    reason: 'No telemetry parser is present in this build. The engine C ABI does not expose lap analytics. Charts, sectors, speed, braking, acceleration, and cornering stay empty until that parser supplies measured channels.',
+    reason: 'No live telemetry parser is present in this build. The engine C ABI does not expose lap analytics. Charts, sectors, speed, braking, acceleration, and cornering stay empty until that parser supplies measured channels. Offline Dash packet inspection does not count as a live parser.',
+    offlineDashInspect: true,
   };
+}
+
+/** Inspect a user-imported Dash buffer. Does not enable live UDP. */
+export function inspectImportedDashPacket(bytes: ArrayBuffer | Uint8Array): ParsedDashPacket {
+  return parseForzaDashPacket(bytes);
+}
+
+/** Inspect a user-pasted Dash hex dump. Does not enable live UDP. */
+export function inspectImportedDashPacketHex(hex: string): ParsedDashPacket {
+  return parseForzaDashPacketHex(hex);
 }
 
 export const LAP_CHANNELS = ['Lap summaries', 'Lap-time comparison', 'Sector analysis', 'Speed', 'Braking', 'Acceleration', 'Cornering', 'Telemetry graph', 'Performance comparison', 'Session history'] as const;
