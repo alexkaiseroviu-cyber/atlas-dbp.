@@ -5,8 +5,8 @@
  * succeeds under the verified-range gate. Nothing here invents ranges.
  */
 export const APP_VERSION = '0.1.0';
-export const ENGINE_SOURCE_VERSION = '0.8.0-tuning-intelligence-abi3';
-export const ENGINE_ABI_VERSION = 3;
+export const ENGINE_SOURCE_VERSION = '0.9.0-engineering-abi4';
+export const ENGINE_ABI_VERSION = 4;
 export const WORKSPACE_FORMAT = 'atlas-dbp.workspace';
 export const WORKSPACE_SCHEMA_VERSION = 3;
 export const PRIMARY_DESTINATIONS = ['Garage', 'Tune', 'Compare', 'Setups', 'Laps', 'Settings'] as const;

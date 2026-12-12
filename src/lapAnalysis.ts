@@ -67,6 +67,35 @@ export function parseLapTime(text: string): number | null {
   return Number.isFinite(seconds) ? seconds : null;
 }
 
+/** Sends an already-derived prediction and observation to the engine. Does not parse telemetry and does not subtract locally. */
+export async function compareModelObservation(predicted: number, observed: number): Promise<
+  | { available: false; reason: string }
+  | { available: true; error: number; absoluteError?: number; relativeError?: number; limitations?: string; classification?: number }
+> {
+  if (!Number.isFinite(predicted) || !Number.isFinite(observed)) {
+    return { available: false, reason: 'Finite predicted and observed values are required. This module does not compute the residual.' };
+  }
+  try {
+    const engine = await import('expo-atlas-engine');
+    const result = await engine.engineeringEval(13, [predicted, observed], [1, 2]);
+    const present = result.present ?? [];
+    const values = result.values ?? [];
+    if (!result.ok || present[0] !== 1 || typeof values[0] !== 'number') {
+      return { available: false, reason: result.error || result.explanation || 'The engine did not return a comparison.' };
+    }
+    return {
+      available: true,
+      error: values[0],
+      absoluteError: present[1] === 1 ? values[1] : undefined,
+      relativeError: present[2] === 1 ? values[2] : undefined,
+      limitations: result.limitations,
+      classification: result.classification,
+    };
+  } catch (error) {
+    return { available: false, reason: error instanceof Error ? error.message : 'Engine comparison is unavailable.' };
+  }
+}
+
 export function userTimeDelta(left: string, right: string): { seconds: number } | null {
   const a = parseLapTime(left);
   const b = parseLapTime(right);

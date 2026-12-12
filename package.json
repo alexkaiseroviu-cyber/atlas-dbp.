@@ -17,7 +17,8 @@
     "test:workspace": "node --experimental-strip-types --experimental-transform-types src/workspace.test.ts",
     "test:interaction": "node --experimental-strip-types --experimental-transform-types src/interaction.test.ts",
     "test:a11y": "node --experimental-strip-types --experimental-transform-types src/a11y.test.ts",
-    "test": "npm run test:units && npm run test:domain && npm run test:workspace && npm run test:interaction && npm run test:a11y && npm run test:catalog && npm run test:catalog-persistence && npm run test:intelligence",
+    "test:engineering": "node --experimental-strip-types src/engineeringClient.test.ts",
+    "test": "npm run test:units && npm run test:domain && npm run test:workspace && npm run test:interaction && npm run test:a11y && npm run test:catalog && npm run test:catalog-persistence && npm run test:intelligence && npm run test:engineering",
     "test:catalog": "node --experimental-strip-types --experimental-transform-types src/vehicleCatalog.test.ts",
     "test:catalog-persistence": "node --experimental-strip-types --experimental-transform-types src/catalogPersistence.test.ts",
     "test:intelligence": "node --experimental-strip-types --experimental-transform-types src/tuningIntelligence.test.ts"

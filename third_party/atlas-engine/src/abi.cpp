@@ -16,7 +16,7 @@
 #include <vector>
 
 namespace {
-constexpr const char* kVersion = "0.8.0-tuning-intelligence-abi3";
+constexpr const char* kVersion = "0.9.0-engineering-abi4";
 
 namespace ad = atlas::adapters;
 namespace p2 = atlas::phase2;

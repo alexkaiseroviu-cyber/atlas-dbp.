@@ -10,6 +10,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSDictionary<NSString *, id> *)recommendTune:(NSDictionary<NSString *, id> *)args;
 + (NSDictionary<NSString *, id> *)analyzeGearingForGame:(NSInteger)game
                                                   input:(NSDictionary<NSString *, NSNumber *> *)input;
++ (NSDictionary<NSString *, id> *)engineeringEvalOp:(NSInteger)op
+                                             values:(NSArray<NSNumber *> *)values
+                                             states:(NSArray<NSNumber *> *)states;
 @end
 
 NS_ASSUME_NONNULL_END

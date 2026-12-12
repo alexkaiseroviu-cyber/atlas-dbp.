@@ -114,9 +114,10 @@ add_library(atlas_engine STATIC
   src/m15_tuning_intelligence/disciplines.cpp
   src/m15_tuning_intelligence/domains.cpp
   src/m15_tuning_intelligence/recommend.cpp
+  src/m4_engineering/engineering.cpp src/m4_engineering/abi_v4.cpp
   ${FH5_EMBED})
 target_include_directories(atlas_engine PUBLIC include src/m1_core_math src/m3_catalog_store src/m13_game_adapters
-  src/m14_tune_composer src/m8_gearing src/m16_serializer src/m2_vehicle_model src/m15_tuning_intelligence)
+  src/m14_tune_composer src/m8_gearing src/m16_serializer src/m2_vehicle_model src/m15_tuning_intelligence src/m4_engineering)
 # Android links static libraries into JNI shared objects, which requires position-independent code.
 set_target_properties(atlas_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_custom_target(atlas_catalogs DEPENDS ${FH5_ATC} ${FH5_EMBED})
@@ -150,6 +151,7 @@ if(ATLAS_BUILD_TESTS)
   atlas_add_test(atlas_abi_v2_tests tests/unit/abi_v2_tests.cpp)
   atlas_add_test(atlas_abi_v3_tests tests/unit/abi_v3_tests.cpp)
   atlas_add_test(atlas_tuning_intelligence_tests tests/unit/tuning_intelligence_tests.cpp)
+  atlas_add_test(atlas_engineering_tests tests/unit/engineering_tests.cpp)
   atlas_add_test(atlas_alloc_failure_abi_test tests/unit/alloc_failure_abi_test.cpp)
   atlas_add_test(atlas_compose_validation_tests tests/unit/compose_validation_tests.cpp)
   atlas_add_test(atlas_catalog_robustness_tests tests/unit/catalog_robustness_tests.cpp)
@@ -186,9 +188,9 @@ if(ATLAS_BUILD_LIBFUZZER)
   add_executable(atlas_abi_libfuzzer tests/fuzz/abi_libfuzzer.cpp src/abi.cpp src/m1_core_math/fp_env.cpp ${ATLAS_CATALOG_STORE_SRC}
     src/m13_game_adapters/adapter.cpp src/m14_tune_composer/phase2.cpp src/m8_gearing/phase3.cpp src/m16_serializer/serializer.cpp
     src/m2_vehicle_model/dynamics.cpp src/m15_tuning_intelligence/disciplines.cpp src/m15_tuning_intelligence/domains.cpp
-    src/m15_tuning_intelligence/recommend.cpp tools/empty_embedded.cpp)
+    src/m15_tuning_intelligence/recommend.cpp src/m4_engineering/engineering.cpp src/m4_engineering/abi_v4.cpp tools/empty_embedded.cpp)
   target_include_directories(atlas_abi_libfuzzer PRIVATE include src/m1_core_math src/m3_catalog_store src/m13_game_adapters
-    src/m14_tune_composer src/m8_gearing src/m16_serializer src/m2_vehicle_model src/m15_tuning_intelligence)
+    src/m14_tune_composer src/m8_gearing src/m16_serializer src/m2_vehicle_model src/m15_tuning_intelligence src/m4_engineering)
   foreach(fuzzer atlas_serializer_libfuzzer atlas_catalog_libfuzzer atlas_abi_libfuzzer)
     target_compile_options(${fuzzer} PRIVATE -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
     target_link_options(${fuzzer} PRIVATE -fsanitize=fuzzer,address,undefined)

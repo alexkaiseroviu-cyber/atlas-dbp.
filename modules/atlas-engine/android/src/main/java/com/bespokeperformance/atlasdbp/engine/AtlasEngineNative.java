@@ -30,4 +30,5 @@ public final class AtlasEngineNative {
       int[] baselineHasValue
   );
   public static native String nativeAnalyzeGearing(int game, double[] input);
+  public static native String nativeEngineeringEval(int op, double[] values, int[] states);
 }

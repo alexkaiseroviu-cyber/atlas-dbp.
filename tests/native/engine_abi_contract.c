@@ -6,8 +6,8 @@
 #define CHECK(condition, message) do { if (!(condition)) { fprintf(stderr, "FAIL: %s\n", message); return 1; } } while (0)
 
 int main(void) {
-  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v3 required");
-  CHECK(strcmp(atlas_engine_version(), "0.8.0-tuning-intelligence-abi3") == 0, "unexpected engine version");
+  CHECK(atlas_engine_abi_version() >= ATLAS_ENGINE_ABI_VERSION, "ABI v4 required");
+  CHECK(strcmp(atlas_engine_version(), "0.9.0-engineering-abi4") == 0, "unexpected engine version");
   CHECK(atlas_discipline_count() == ATLAS_DISCIPLINE_COUNT, "discipline count");
   CHECK(strcmp(atlas_feature_name(ATLAS_FEATURE_TUNING_INTELLIGENCE), "tuning_intelligence") == 0, "tuning intelligence feature");
   CHECK(atlas_game_count() == ATLAS_GAME_COUNT, "documented game count");
@@ -57,6 +57,6 @@ int main(void) {
   CHECK(error[0] != '\0', "invalid input includes an error message");
   CHECK(failed.spring_front == 0.0 && failed.adjusted_count == 0, "failed output is zeroed");
 
-  puts("ATLAS app C ABI contract: passed (real library; all three game adapters; fixture evidence and refusal gates)");
+  puts("ATLAS app C ABI contract: passed (ABI v4; real library; all three game adapters; fixture evidence and refusal gates)");
   return 0;
 }

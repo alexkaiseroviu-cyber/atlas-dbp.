@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0-engineering-abi4
+
+Additive ABI v4 engineering evaluation: dynamic pressure, coefficient-gated aerodynamic force, piecewise tire forces, suspension rates, load transfer, supplied-ratio gearing, explicit-Euler longitudinal, bicycle, and double-track steps, Pareto comparison, and observation residuals. Legacy v1–v3 numeric results are unchanged. Missing coefficients are not invented.
+
 ## 0.8.0-tuning-intelligence-abi3
 
 ### Added (additive; nothing removed)

@@ -21,7 +21,8 @@ atlas_phase2_vehicle_input sample_input() {
 
 void abi_version_is_three() {
   CHECK(atlas_engine_abi_version() >= 3);
-  CHECK(ATLAS_ENGINE_ABI_VERSION == 3);
+  CHECK(ATLAS_ENGINE_ABI_VERSION >= 4);
+  CHECK(atlas_engine_abi_version() == ATLAS_ENGINE_ABI_VERSION);
   CHECK(atlas_discipline_count() == ATLAS_DISCIPLINE_COUNT);
   CHECK(std::strcmp(atlas_discipline_name(ATLAS_DISCIPLINE_DRAG), "drag") == 0);
   CHECK(atlas_discipline_name(-1) == nullptr);

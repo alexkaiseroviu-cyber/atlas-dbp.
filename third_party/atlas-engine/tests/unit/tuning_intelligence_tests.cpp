@@ -276,7 +276,9 @@ void tire_pressure_is_load_index_not_slider() {
   std::vector<atlas::tuning::DomainFinding> out;
   CHECK(atlas::tuning::analyze_tire_pressure(ctx, out, e));
   CHECK(out.size() >= 2);
-  CHECK(out[0].unit.find("load_index") != std::string::npos);
+  CHECK(out[0].unit == "N/m");
+  CHECK(out[0].explanation.find("tire load index") != std::string::npos);
+  CHECK(out[0].explanation.find("contact pressure") != std::string::npos);
   CHECK(out[0].availability == atlas::tuning::Availability::PhysicalOnly);
   CHECK(!out[0].has_proposed);
   CHECK(!out[1].has_proposed);
