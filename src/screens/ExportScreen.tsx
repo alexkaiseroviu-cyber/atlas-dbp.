@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { AssetRecord, DestinationPreset, ExportFormat } from '../domain/types';
 import { buildExportArtifacts, EXPORT_PRESETS } from '../export/presets';
+import { byteLengthOf, shareOrDownloadArtifacts } from '../export/transfer';
 import { Banner, Button, Chip, Metric, Muted, Panel, SectionTitle } from '../components/ui';
 import { useTheme } from '../theme/ThemeProvider';
+
+const EXTRA_FORMATS: ExportFormat[] = ['stl', 'ply', 'usdz', 'usd'];
 
 type Props = {
   asset: AssetRecord | null;
@@ -16,20 +19,36 @@ export function ExportScreen({ asset, onExported }: Props) {
   const [format, setFormat] = useState<ExportFormat>('glb');
   const [status, setStatus] = useState('');
   const [lastBytes, setLastBytes] = useState(0);
+  const [busy, setBusy] = useState(false);
   const definition = useMemo(
     () => EXPORT_PRESETS.find((item) => item.id === preset)!,
     [preset],
   );
+  const formatOptions = useMemo(() => {
+    const seen = new Set<ExportFormat>();
+    const ordered: ExportFormat[] = [];
+    for (const item of [...definition.recommendedFormats, ...EXTRA_FORMATS]) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      ordered.push(item);
+    }
+    return ordered;
+  }, [definition]);
 
   async function runExport() {
-    if (!asset) return;
+    if (!asset || busy) return;
+    setBusy(true);
+    setStatus('');
     try {
       const artifacts = buildExportArtifacts(asset.mesh, format, preset);
-      let total = 0;
-      for (const artifact of artifacts) {
-        total += byteLengthOf(artifact.data);
-        await shareOrDownload(artifact.fileName, artifact.mimeType, artifact.data);
-      }
+      const total = artifacts.reduce((sum, item) => sum + byteLengthOf(item.data), 0);
+      const transfer = await shareOrDownloadArtifacts(
+        artifacts.map((item) => ({
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          data: item.data,
+        })),
+      );
       setLastBytes(total);
       const entry = {
         id: `exp-${Date.now().toString(36)}`,
@@ -37,16 +56,21 @@ export function ExportScreen({ asset, onExported }: Props) {
         preset,
         createdAt: Date.now(),
         byteLength: total,
-        fileName: artifacts.map((item) => item.fileName).join(', '),
+        fileName: transfer.fileName,
       };
       onExported({
         ...asset,
         exportHistory: [entry, ...asset.exportHistory].slice(0, 25),
         updatedAt: Date.now(),
       });
-      setStatus(`Exported ${artifacts.map((item) => item.fileName).join(', ')} via ${definition.name} preset.`);
+      const transferLabel = transfer.method === 'share' ? 'share sheet' : 'download';
+      setStatus(
+        `Exported ${transfer.fileName} via ${definition.name} preset (${transferLabel}, ${total} bytes).`,
+      );
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -65,7 +89,7 @@ export function ExportScreen({ asset, onExported }: Props) {
       <Banner
         tone="warning"
         title="Transfer honesty"
-        body="Assets are not injected directly into desktop apps from the phone. Use share/download packages, then import in Blender/UE/Unity/Godot. Plugins are planned, not shipping."
+        body="Assets are not injected directly into desktop apps from the phone. Use share/download packages, then import in Blender/UE/Unity/Godot. Plugins are planned, not shipping. Multi-file packages (e.g. OBJ+MTL) zip together on native share."
       />
 
       <Panel>
@@ -103,14 +127,15 @@ export function ExportScreen({ asset, onExported }: Props) {
       <Panel>
         <SectionTitle>Format</SectionTitle>
         <View style={styles.row}>
-          {definition.recommendedFormats.map((item) => (
+          {formatOptions.map((item) => (
             <Chip key={item} label={item.toUpperCase()} active={format === item} onPress={() => setFormat(item)} />
           ))}
-          <Chip label="STL" active={format === 'stl'} onPress={() => setFormat('stl')} />
-          <Chip label="PLY" active={format === 'ply'} onPress={() => setFormat('ply')} />
-          <Chip label="USDZ (planned)" onPress={() => setStatus('USD/USDZ export is planned — use GLB today.')} />
         </View>
-        <Button label={`Export ${format.toUpperCase()}`} onPress={runExport} />
+        <Button
+          label={busy ? 'Exporting…' : `Export ${format.toUpperCase()}`}
+          onPress={runExport}
+          disabled={busy}
+        />
         {status ? <Text style={{ color: colors.text }}>{status}</Text> : null}
       </Panel>
 
@@ -124,35 +149,6 @@ export function ExportScreen({ asset, onExported }: Props) {
         ))}
       </Panel>
     </View>
-  );
-}
-
-function byteLengthOf(data: ArrayBuffer | string): number {
-  if (typeof data !== 'string') return data.byteLength;
-  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(data).byteLength;
-  return data.length;
-}
-
-async function shareOrDownload(
-  fileName: string,
-  mimeType: string,
-  data: ArrayBuffer | string,
-): Promise<void> {
-  if (Platform.OS === 'web' && typeof document !== 'undefined') {
-    const blob = typeof data === 'string'
-      ? new Blob([data], { type: mimeType })
-      : new Blob([data], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    return;
-  }
-
-  throw new Error(
-    `Native file share is not wired yet (${fileName}, ${mimeType}, ${byteLengthOf(data)} bytes prepared). Use the browser export path or an EAS build once expo-sharing is enabled.`,
   );
 }
 

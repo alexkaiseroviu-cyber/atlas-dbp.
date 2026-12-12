@@ -7,13 +7,13 @@
 ## Layer boundaries
 
 1. **Mobile application** — `App.tsx`, `src/screens/*`, `src/components/*`
-2. **Capture engine** — `src/capture/*` (quality gates, guidance). Native camera via `expo-camera`. Live capture currently applies a resolution gate only; sharpness/exposure/overlap are not derived from pixels. The provisional warning is always appended to `quality.issues` and shown in Scan when present.
+2. **Capture engine** — `src/capture/*` (quality gates, guidance, pixel metrics). Native camera via `expo-camera` with JPEG base64 analysis (`jpeg-js`) for blur/exposure/overlap when pixels are available; falls back to a resolution-only provisional gate if decode fails.
 3. **Device capabilities** — `src/domain/capabilities.ts` (honest detection; depth modules not linked yet)
 4. **Reconstruction** — `src/reconstruction/*` (job queue + local preview pipeline)
 5. **Geometry** — `src/geometry/*` (mesh model, normals, decimation, validation, primitives)
 6. **Materials** — embedded in `MeshData.material` (PBR factors)
 7. **Viewport** — `src/components/MeshViewport.tsx` (Three.js on web; native fallback projection)
-8. **Export** — `src/export/*` (GLB, glTF JSON debug, OBJ/MTL, STL, PLY + destination presets)
+8. **Export** — `src/export/*` (GLB, glTF JSON, OBJ/MTL, STL, PLY, USDA, USDZ + destination presets + `transfer.ts` share/download)
 9. **Asset library** — `src/library/*` (AsyncStorage document `atlas-studio.library` v1)
 10. **Cloud processing** — planned; not activated (no paid infra without approval)
 11. **Auth / subscriptions** — planned tiers documented in `src/domain/status.ts`

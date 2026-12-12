@@ -2,7 +2,7 @@
   "expo": {
     "name": "ATLAS Studio",
     "slug": "atlas-dbp",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "atlasstudio",
@@ -15,6 +15,8 @@
           "recordAudioAndroid": false
         }
       ],
+      "expo-sharing",
+      "expo-file-system",
       "expo-status-bar"
     ],
     "ios": {

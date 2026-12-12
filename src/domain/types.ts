@@ -85,7 +85,11 @@ export interface CaptureFrameQuality {
   exposureScore: number;
   sharpnessOk: boolean;
   exposureOk: boolean;
-  overlapHint: number;
+  /**
+   * Histogram similarity vs previous frame when measured; null when no comparison exists
+   * (e.g. first live frame). Not spatial photogrammetry overlap.
+   */
+  overlapHint: number | null;
   accepted: boolean;
   issues: string[];
 }

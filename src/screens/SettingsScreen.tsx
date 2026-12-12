@@ -83,6 +83,9 @@ export function SettingsScreen({ preferences, capabilities, onChangePreferences 
         {capabilities.notes.map((note) => (
           <Text key={note} style={{ color: colors.textMuted, fontSize: 12 }}>• {note}</Text>
         ))}
+        <Muted>
+          Physical installs: use EAS cloud builds (`development` / `preview` profiles). See docs/DEVICE.md — no local Xcode or Android Studio required.
+        </Muted>
       </Panel>
 
       <Panel>
